@@ -46,6 +46,7 @@ import { ProvidersModule } from './providers/providers.module';
 import { AuthPagesModule } from './auth-pages/auth-pages.module';
 import { PartnersModule } from './partners/partners.module';
 import { PartnerPurchaseModule } from './partner-purchase/partner-purchase.module';
+import { PartnerApiModule } from './partner-api/partner-api.module';
 
 const infrastructureDatabaseModule = TypeOrmModule.forRootAsync({
   useClass: TypeOrmConfigService,
@@ -201,6 +202,7 @@ import { CloudinaryModule } from './cloudinary/cloudinary.module';
     // Đối tác phân phối tự đặt mua hàng (#046) — module lá, import cả
     // PartnersModule lẫn OrdersModule nên phải đứng sau cả hai.
     PartnerPurchaseModule,
+    PartnerApiModule,
   ],
 })
 export class AppModule {}
