@@ -81,4 +81,5 @@ Thứ tự: beta trước, anh Thọ thử, rồi production.
 - TypeORM trả `[rows, số dòng]` với `UPDATE … RETURNING`; dùng `queryReturning()` trong `partner-api.mappers.ts` cho những câu đó.
 - Tham số SQL dùng vừa để gán vào cột varchar vừa để so sánh phải ép kiểu (`$3::text`), nếu không Postgres báo "inconsistent types deduced".
 - `PublicCatalogScrubInterceptor` vẫn chạy trên response của API này (request không có JWT nên bị coi như khách). Đừng đặt tên trường trùng danh sách bị xoá của nó (`ipExport`, `provider`, `costPrice`…).
-- Tài liệu có hai bản: `docs/partner-api/README.md` (backend) và `public/partner-api/tai-lieu-api.md` (cổng). Sửa một bản thì chép sang bản kia.
+- Tài liệu có ba nơi: `docs/partner-api/README.md` (backend), `public/partner-api/tai-lieu-api.md` (cổng, bản chép của README) và trang web `esim.vn/api-docs` (storefront `public/api-docs/`, nội dung trong `data.js`). Đổi API thì sửa cả ba.
+- Trang `/api-docs` là file tĩnh (không cần build riêng), có chọn môi trường / ngôn ngữ (cURL, Node.js, PHP, Python), tìm kiếm, sáng / tối và nút tải Postman collection. Đang để `noindex` vì tài liệu chỉ gửi đối tác đã duyệt; muốn công khai thì bỏ thẻ robots trong `index.html`.
