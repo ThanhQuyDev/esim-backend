@@ -112,6 +112,115 @@ function ownImage(
     : null;
 }
 
+/**
+ * What a visitor or a customer may see of a plan (vande-0612 #001, row 18
+ * "chỉ cho show dữ liệu được phép hiển thị"): a list of what the storefront
+ * shows, rather than a list of what to hide — a field added to the plan later
+ * stays private until someone decides to show it. Timestamps, search keywords,
+ * the supplier's own plan name and internal ranks are left out.
+ */
+export const PUBLIC_PLAN_KEYS = new Set([
+  'id',
+  'name',
+  'standardName',
+  'slug',
+  'countryCode',
+  'destinationId',
+  'regionId',
+  'destination',
+  'region',
+  'durationDays',
+  'dataMb',
+  'price',
+  'retailPrice',
+  'vndPrice',
+  'usdPrice',
+  'currency',
+  'discount',
+  'sms',
+  'call',
+  'type',
+  'topUp',
+  'isAddOn',
+  'purchaseKind',
+  'speed',
+  'fupSpeed',
+  'isAbleMultidate',
+  'multidayK',
+  'tags',
+  'appSupport',
+  'isKyc',
+  'hotSpot',
+  'hotSpotAllow',
+  'operatorName',
+  'validityStart',
+  'dailyResetPolicy',
+  'dailyResetUtcOffset',
+  'activationDeadline',
+  'isRefundable',
+  'isNonHkIp',
+  'isActive',
+  'isLocalInventory',
+  'isDomesticEsim',
+  'domesticOffer',
+  'availableStock',
+  'provider',
+  'providerPlanId',
+  'description',
+  'descriptionVi',
+]);
+
+/**
+ * What a visitor or a customer may see of a coupon: the offer itself. How many
+ * times a code was used, its cap and who owns it stay inside; `usedUp` says
+ * the one thing the storefront needs from them.
+ */
+export const PUBLIC_COUPON_KEYS = new Set([
+  'id',
+  'code',
+  'discountType',
+  'discountPercent',
+  'discountAmount',
+  'maxDiscountAmount',
+  'minOrderAmount',
+  'maxUsagePerUser',
+  'expiresAt',
+  'isActive',
+  'isPublic',
+  'isPopular',
+  'partnerId',
+]);
+
+/**
+ * Destination and region records travel with plans into every product page.
+ * Their search keywords, domestic supplier code and creation / deletion times
+ * are internal; `updatedAt` stays, it is already public as the sitemap's
+ * lastmod (vande-0612 #001).
+ */
+const PLACE_PRIVATE_KEYS = new Set([
+  'keySearch',
+  'localProvider',
+  'createdAt',
+  'deletedAt',
+]);
+
+function isPlace(o: Record<string, unknown>): boolean {
+  return 'esimType' in o && 'slugVi' in o && !('isAbleMultidate' in o);
+}
+
+function isCoupon(o: Record<string, unknown>): boolean {
+  return 'code' in o && 'discountPercent' in o && 'usageCount' in o;
+}
+
+function publicCoupon(o: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const k of PUBLIC_COUPON_KEYS) if (k in o) out[k] = o[k];
+  const max = o.maxUsage;
+  out.usedUp =
+    max != null && Number(o.usageCount ?? 0) >= Number(max as number);
+  return out;
+}
+
 /** Fields only a plan has: the shape tells a plan from anything else. */
 function isPlan(o: Record<string, unknown>): boolean {
   return 'providerPlanId' in o && 'isAbleMultidate' in o && 'price' in o;
@@ -165,7 +274,20 @@ function scrubPlan(
     const auto = autoStrikeRetail(price, percent);
     if (!(Number(out.retailPrice) > price)) out.retailPrice = auto;
   }
-  return out;
+  if (!opts.hideSupplier) return out;
+  // A visitor or a customer: only what the storefront shows (vande-0612 #001).
+  // Our own name for the plan replaces the supplier's.
+  const shown: Record<string, unknown> = {};
+  for (const k of PUBLIC_PLAN_KEYS) if (k in out) shown[k] = out[k];
+  if (!domestic && typeof out.standardName === 'string' && out.standardName) {
+    shown.name = out.standardName;
+  }
+  // An international supplier's name is already blanked: drop the key too.
+  if (shown.provider == null) delete shown.provider;
+  // The package code is printed only on a domestic carrier's own cards
+  // (WIN119P…); our Viettel travel stock does not show it (vande-0612 #001).
+  if (!plan.isDomesticEsim) delete shown.providerPlanId;
+  return shown;
 }
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -186,7 +308,15 @@ export function scrubBusinessData(
     return value.map((v) => scrubBusinessData(v, tiers, depth + 1, opts));
   }
   if (!isPlainObject(value)) return value;
-  const base = isPlan(value) ? scrubPlan(value, tiers, opts) : value;
+  const base = isPlan(value)
+    ? scrubPlan(value, tiers, opts)
+    : opts.hideSupplier && isCoupon(value)
+      ? publicCoupon(value)
+      : opts.hideSupplier && isPlace(value)
+        ? Object.fromEntries(
+            Object.entries(value).filter(([k]) => !PLACE_PRIVATE_KEYS.has(k)),
+          )
+        : value;
   const out: Record<string, unknown> = {};
   for (const [key, v] of Object.entries(base)) {
     if (ALWAYS_STRIP.has(key)) continue;

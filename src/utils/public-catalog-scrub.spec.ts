@@ -319,3 +319,177 @@ describe('Dữ liệu kinh doanh không ra ngoài (vande-2011 #041)', () => {
     });
   });
 });
+
+/**
+ * vande-0612 #001 (row 18, "GẤP"): visitors and customers only get what the
+ * storefront shows — timestamps, keywords, the supplier's plan name and coupon
+ * usage stayed in the public API and the page source.
+ */
+describe('Chỉ trả dữ liệu trang hiển thị (vande-0612 #001)', () => {
+  const visitor = { hideSupplier: true };
+  const plan = {
+    id: 7,
+    provider: 'airalo',
+    providerPlanId: 'china-7days-100mb',
+    isAbleMultidate: false,
+    name: 'China 100MB 7Days',
+    standardName: 'China (Trung Quốc) - Total 100 MB - 7 days',
+    price: '2.22',
+    retailPrice: '4.44',
+    vndPrice: 58000,
+    durationDays: 7,
+    dataMb: 100,
+    createdAt: '2026-06-21T09:59:45.704Z',
+    updatedAt: '2026-12-06T12:04:31.700Z',
+    deletedAt: null,
+    keySearch: 'trung quoc china',
+    localProvider: null,
+    mobileHomeRank: 3,
+    isCheapest: true,
+    accelerationSupport: 2,
+    activationValidityDays: 180,
+    refundableByRule: true,
+    isLocalInventory: false,
+  };
+
+  it('should keep only the shown fields of a plan, under our own name', () => {
+    const out = scrubBusinessData(plan, null, 0, visitor) as Record<
+      string,
+      unknown
+    >;
+    for (const k of [
+      'createdAt',
+      'updatedAt',
+      'deletedAt',
+      'keySearch',
+      'localProvider',
+      'mobileHomeRank',
+      'isCheapest',
+      'accelerationSupport',
+      'activationValidityDays',
+      'refundableByRule',
+      'providerPlanId',
+    ]) {
+      expect(out).not.toHaveProperty(k);
+    }
+    expect(out.name).toBe('China (Trung Quốc) - Total 100 MB - 7 days');
+    expect(JSON.stringify(out)).not.toContain('China 100MB 7Days');
+    expect(out).toMatchObject({ id: 7, vndPrice: 58000, durationDays: 7 });
+    expect(out).not.toHaveProperty('provider');
+  });
+
+  it('should show a package code only on a domestic carrier plan', () => {
+    const viettel = scrubBusinessData(
+      {
+        ...plan,
+        provider: 'viettel',
+        providerPlanId: '60MN',
+        isLocalInventory: true,
+      },
+      null,
+      0,
+      visitor,
+    ) as Record<string, unknown>;
+    expect(viettel.provider).toBe('viettel');
+    expect(viettel).not.toHaveProperty('providerPlanId');
+    const itel = scrubBusinessData(
+      {
+        ...plan,
+        provider: 'itel-noidia',
+        providerPlanId: 'MAY35S',
+        isLocalInventory: true,
+        isDomesticEsim: true,
+      },
+      null,
+      0,
+      visitor,
+    ) as Record<string, unknown>;
+    expect(itel.providerPlanId).toBe('MAY35S');
+  });
+
+  it('should drop internal fields of a destination sent with the plans', () => {
+    const out = scrubBusinessData(
+      {
+        destination: {
+          id: 44,
+          slugVi: 'esim-trung-quoc',
+          esimType: 'travel',
+          keySearch: 'tq china',
+          localProvider: null,
+          createdAt: '2026-01-01',
+          deletedAt: null,
+          updatedAt: '2026-12-01',
+        },
+      },
+      null,
+      0,
+      visitor,
+    ) as { destination: Record<string, unknown> };
+    expect(out.destination).toEqual({
+      id: 44,
+      slugVi: 'esim-trung-quoc',
+      esimType: 'travel',
+      updatedAt: '2026-12-01',
+    });
+  });
+
+  it("should leave a partner's view of a plan as it was", () => {
+    const out = scrubBusinessData(plan, null, 0, {
+      hideSupplier: false,
+    }) as Record<string, unknown>;
+    expect(out.createdAt).toBe(plan.createdAt);
+    expect(out.name).toBe('China 100MB 7Days');
+  });
+
+  it('should hide how often a coupon was used, and say when it ran out', () => {
+    const coupon = {
+      id: 3,
+      code: 'HELLOESIM',
+      discountType: 'percent',
+      discountPercent: 10,
+      discountAmount: 0,
+      maxDiscountAmount: 50000,
+      maxUsage: 100,
+      maxUsagePerUser: 1,
+      usageCount: 25,
+      minOrderAmount: 0,
+      expiresAt: null,
+      isActive: true,
+      suspendedAt: null,
+      isPopular: true,
+      isPublic: true,
+      partnerId: null,
+      partnerName: 'KOL A',
+      createdAt: '2026-11-01T00:00:00Z',
+      updatedAt: '2026-11-02T00:00:00Z',
+      deletedAt: null,
+    };
+    const out = scrubBusinessData(
+      { data: [coupon, { ...coupon, id: 4, usageCount: 100 }] },
+      null,
+      0,
+      visitor,
+    ) as { data: Record<string, unknown>[] };
+    for (const k of [
+      'usageCount',
+      'maxUsage',
+      'partnerName',
+      'suspendedAt',
+      'createdAt',
+      'updatedAt',
+    ]) {
+      expect(out.data[0]).not.toHaveProperty(k);
+    }
+    expect(out.data[0]).toMatchObject({
+      code: 'HELLOESIM',
+      discountPercent: 10,
+      usedUp: false,
+    });
+    expect(out.data[1].usedUp).toBe(true);
+    // A partner's portal still sees its codes' usage.
+    const partner = scrubBusinessData(coupon, null, 0, {
+      hideSupplier: false,
+    }) as Record<string, unknown>;
+    expect(partner.usageCount).toBe(25);
+  });
+});
