@@ -96,6 +96,7 @@ import {
 } from './purchase-delivery-workbook';
 import { PartnerEsimFaultReportEntity } from './infrastructure/persistence/relational/entities/partner-esim-fault-report.entity';
 import * as ExcelJS from 'exceljs';
+import { PassThrough, Writable } from 'stream';
 import {
   ExchangeRateService,
   FALLBACK_USD_VND_RATE,
@@ -1156,6 +1157,9 @@ function linkStatusText(link: { status: string; deletedAt?: Date | null }) {
       return 'Tạm tắt';
   }
 }
+
+/** Plans per page when the price list is exported (vande-0612 #012). */
+export const CATALOGUE_EXPORT_PAGE = 5000;
 
 @Injectable()
 export class PartnersService {
@@ -11089,6 +11093,11 @@ export class PartnersService {
       isCheapest?: boolean;
       page?: number;
       limit?: number;
+      /**
+       * Pages of up to {@link CATALOGUE_EXPORT_PAGE} for the spreadsheet,
+       * not the screen's 500 (vande-0612 #012).
+       */
+      forExport?: boolean;
     } = {},
   ): Promise<{
     plans: {
@@ -11150,7 +11159,10 @@ export class PartnersService {
   }> {
     const partner = await this.getPartnerOrThrowById(partnerId);
     const markupPercent = await this.purchaseMarkupPercentFor(partner);
-    const limit = Math.min(Math.max(filters.limit ?? 100, 1), 500);
+    const limit = Math.min(
+      Math.max(filters.limit ?? 100, 1),
+      filters.forExport ? CATALOGUE_EXPORT_PAGE : 500,
+    );
     const page = Math.max(filters.page ?? 1, 1);
     // A pasted "#ORD-…" still finds the order (#057, test round 4).
     const search = filters.search?.trim().replace(/^#+\s*/, '') || undefined;
@@ -11696,19 +11708,24 @@ export class PartnersService {
     partnerId: number,
     filters: Parameters<PartnersService['getPurchaseCatalogue']>[1] = {},
   ): Promise<Buffer> {
-    const rows: Awaited<
-      ReturnType<PartnersService['getPurchaseCatalogue']>
-    >['plans'] = [];
-    for (let page = 1; page <= 100; page += 1) {
-      const { plans, totalCount } = await this.getPurchaseCatalogue(partnerId, {
-        ...filters,
-        page,
-        limit: 500,
-      });
-      rows.push(...plans);
-      if (!plans.length || rows.length >= totalCount) break;
-    }
+    const out = new PassThrough();
+    const chunks: Buffer[] = [];
+    out.on('data', (c: Buffer) => chunks.push(c));
+    await this.writeCatalogueExcel(partnerId, filters, out);
+    return Buffer.concat(chunks);
+  }
 
+  /**
+   * The price list written to `out` as it is read, page by page (vande-0612
+   * #012). Built whole first, beta's ~50,000 plans took longer than the 60 s
+   * the proxy waits for a first byte, and the partner got "Không xuất được
+   * bảng giá". Streamed, the download starts at once however long the list.
+   */
+  async writeCatalogueExcel(
+    partnerId: number,
+    filters: Parameters<PartnersService['getPurchaseCatalogue']>[1],
+    out: Writable,
+  ): Promise<void> {
     const yes = (v: boolean) => (v ? 'Có' : 'Không');
     const typeLabel: Record<string, string> = {
       fixed: 'Cố định',
@@ -11723,10 +11740,15 @@ export class PartnersService {
           ? `${Math.round((mb / 1024) * 100) / 100} GB`
           : `${mb} MB`;
 
-    const workbook = new ExcelJS.Workbook();
+    const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
+      stream: out,
+      useStyles: true,
+    });
     workbook.creator = 'esim.vn';
     workbook.created = new Date();
-    const sheet = workbook.addWorksheet('Danh sách sản phẩm');
+    const sheet = workbook.addWorksheet('Danh sách sản phẩm', {
+      views: [{ state: 'frozen', ySplit: 1 }],
+    });
     const money = '#,##0';
     sheet.columns = [
       { header: 'Mã gói cước', key: 'slug', width: 34 },
@@ -11767,34 +11789,49 @@ export class PartnersService {
         style: { numFmt: '"$"#,##0.00' },
       },
     ];
-    for (const p of rows) {
-      sheet.addRow({
-        slug: p.slug,
-        name: p.name,
-        destination: p.destinationName ?? '',
-        data: data(p.dataMb),
-        days: p.durationDays,
-        throttle: p.throttleSpeed ?? '',
-        callSms: p.hasCallSms
-          ? `Có · Gọi ${p.call ?? 0} phút · SMS ${p.sms ?? 0}`
-          : 'Không',
-        type: typeLabel[p.type ?? ''] ?? p.type ?? '',
-        topUp:
-          PLAN_PURCHASE_KIND_LABEL[
-            p.purchaseKind ?? (p.topUp ? 'topup' : 'none')
-          ],
-        tiktok: yes(p.tiktokAi),
-        refund: yes(p.refundable),
-        cheapest: yes(p.isCheapest),
-        agent: p.purchasable ? p.unitPriceVnd : null,
-        retail: p.purchasable ? p.suggestedRetailVnd : null,
-        agentUsd: p.purchasable ? p.unitPriceUsd : null,
-        retailUsd: p.purchasable ? p.suggestedRetailUsd : null,
-      });
-    }
     sheet.getRow(1).font = { bold: true };
-    sheet.views = [{ state: 'frozen', ySplit: 1 }];
-    return Buffer.from(await workbook.xlsx.writeBuffer());
+
+    // Big pages: each one reloads the APN tables, the regions and the stock.
+    let written = 0;
+    for (let page = 1; page <= 50; page += 1) {
+      const { plans, totalCount } = await this.getPurchaseCatalogue(partnerId, {
+        ...(filters ?? {}),
+        page,
+        limit: CATALOGUE_EXPORT_PAGE,
+        forExport: true,
+      });
+      for (const p of plans) {
+        sheet
+          .addRow({
+            slug: p.slug,
+            name: p.name,
+            destination: p.destinationName ?? '',
+            data: data(p.dataMb),
+            days: p.durationDays,
+            throttle: p.throttleSpeed ?? '',
+            callSms: p.hasCallSms
+              ? `Có · Gọi ${p.call ?? 0} phút · SMS ${p.sms ?? 0}`
+              : 'Không',
+            type: typeLabel[p.type ?? ''] ?? p.type ?? '',
+            topUp:
+              PLAN_PURCHASE_KIND_LABEL[
+                p.purchaseKind ?? (p.topUp ? 'topup' : 'none')
+              ],
+            tiktok: yes(p.tiktokAi),
+            refund: yes(p.refundable),
+            cheapest: yes(p.isCheapest),
+            agent: p.purchasable ? p.unitPriceVnd : null,
+            retail: p.purchasable ? p.suggestedRetailVnd : null,
+            agentUsd: p.purchasable ? p.unitPriceUsd : null,
+            retailUsd: p.purchasable ? p.suggestedRetailUsd : null,
+          })
+          .commit();
+      }
+      written += plans.length;
+      if (!plans.length || written >= totalCount) break;
+    }
+    sheet.commit();
+    await workbook.commit();
   }
 
   /**

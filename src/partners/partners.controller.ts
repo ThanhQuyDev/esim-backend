@@ -1,5 +1,6 @@
 import { BrandEmailPreviewDto } from './dto/brand-email-preview.dto';
 import { downloadFilename } from '../utils/download-filename';
+import { Logger } from '@nestjs/common';
 import {
   Body,
   Controller,
@@ -644,28 +645,38 @@ export class PartnersController {
       value === 'true' ? true : value === 'false' ? false : undefined;
     const num = (value?: string) =>
       value && Number(value) > 0 ? Number(value) : undefined;
-    const buffer = await this.partnersService.exportCatalogueToExcel(
-      partner.id,
-      {
-        search: query.search,
-        location: query.location,
-        duration: num(query.duration),
-        data: query.data,
-        type: query.type,
-        topUp: flag(query.topUp),
-        hasCallSms: flag(query.hasCallSms),
-        tiktokAi: flag(query.tiktokAi),
-        isCheapest: flag(query.isCheapest),
-      },
-    );
     res.set({
       'Content-Type':
         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       // Danh-sach-san-pham_13-10-2026_01-18-29.xlsx, as the brief names it.
       'Content-Disposition': `attachment; filename="${downloadFilename('Danh-sach-san-pham')}"`,
-      'Content-Length': buffer.length.toString(),
     });
-    res.end(buffer);
+    // Streamed as it is read: the download starts at once, so a long price
+    // list no longer runs past the proxy's timeout (vande-0612 #012).
+    try {
+      await this.partnersService.writeCatalogueExcel(
+        partner.id,
+        {
+          search: query.search,
+          location: query.location,
+          duration: num(query.duration),
+          data: query.data,
+          type: query.type,
+          topUp: flag(query.topUp),
+          hasCallSms: flag(query.hasCallSms),
+          tiktokAi: flag(query.tiktokAi),
+          isCheapest: flag(query.isCheapest),
+        },
+        res,
+      );
+      res.end();
+    } catch (err) {
+      // Headers are gone by now; cut the download so it shows as failed.
+      new Logger(PartnersController.name).error(
+        `Catalogue export failed for partner ${partner.id}: ${(err as Error).message}`,
+      );
+      res.destroy(err as Error);
+    }
   }
 
   /** The "Điểm đến" options of the price list (doitac-1410 #033). */
