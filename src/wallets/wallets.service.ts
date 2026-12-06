@@ -679,6 +679,18 @@ export class WalletsService {
       return;
     }
 
+    // An order an admin places for a customer earns no eXU (vande-0612 #006):
+    // no cashback and no referral reward. Its spend was recorded above, so
+    // the customer's tier still moves as for any other order.
+    if (order.paymentMethod === 'admin_manual') {
+      if (order.cashbackAmountVnd > 0) {
+        this.logger.warn(
+          `Order ${order.id} was placed by an admin and carries cashbackAmountVnd=${order.cashbackAmountVnd}; not credited (vande-0612 #006)`,
+        );
+      }
+      return;
+    }
+
     if (isTopup) {
       // Guard, not an assumption: a topup order is created with these fields at
       // zero, but that is the only thing stopping a reward today. If a figure

@@ -748,7 +748,12 @@ export class OrdersService {
       referralDiscountVndAmount: pricing.referralDiscountVndAmount,
       walletSpentVndAmount: pricing.walletSpentVndAmount,
       payableVndPrice: pricing.payableVndPrice,
-      cashbackAmountVnd: pricing.cashbackAmountVnd,
+      // An order an admin places for a customer earns no eXU (vande-0612
+      // #006); the spend still counts towards the customer's tier.
+      cashbackAmountVnd:
+        dto.paymentMethod === ADMIN_MANUAL_PAYMENT
+          ? 0
+          : pricing.cashbackAmountVnd,
       membershipTierSnapshot: pricing.membershipTierSnapshot,
       tierSourceSnapshot: pricing.tierSourceSnapshot,
       cashbackPercentSnapshot: pricing.cashbackPercentSnapshot,
@@ -1117,7 +1122,12 @@ export class OrdersService {
       referralDiscountVndAmount: pricing.referralDiscountVndAmount,
       walletSpentVndAmount: pricing.walletSpentVndAmount,
       payableVndPrice: pricing.payableVndPrice,
-      cashbackAmountVnd: pricing.cashbackAmountVnd,
+      // An order an admin places for a customer earns no eXU (vande-0612
+      // #006); the spend still counts towards the customer's tier.
+      cashbackAmountVnd:
+        dto.paymentMethod === ADMIN_MANUAL_PAYMENT
+          ? 0
+          : pricing.cashbackAmountVnd,
       membershipTierSnapshot: pricing.membershipTierSnapshot,
       tierSourceSnapshot: pricing.tierSourceSnapshot,
       cashbackPercentSnapshot: pricing.cashbackPercentSnapshot,
