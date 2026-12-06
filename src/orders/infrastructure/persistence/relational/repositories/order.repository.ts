@@ -587,6 +587,14 @@ export class OrdersRelationalRepository implements OrderRepository {
         { olderThanDays },
       )
       .andWhere('"deletedAt" IS NULL')
+      // Never an order money or an eSIM is tied to (vande-0612 #008): a
+      // payment reference, a refund or a delivered eSIM keeps it in the list
+      // for whoever has to sort it out.
+      .andWhere('"paymentId" IS NULL')
+      .andWhere('COALESCE("refundedAmountVnd", 0) = 0')
+      .andWhere(
+        `NOT EXISTS (SELECT 1 FROM order_item oi JOIN esim e ON e."orderItemId" = oi.id WHERE oi."orderId" = "order".id)`,
+      )
       .execute();
     return result.affected ?? 0;
   }
