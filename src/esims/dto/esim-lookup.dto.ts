@@ -11,7 +11,7 @@ export class CreateEsimLookupTokenDto {
     typeof value === 'string' ? value.replace(/[\s-]/g, '') : value,
   )
   @IsString()
-  @Matches(/^[0-9]{18,22}$/, { message: 'iccidInvalid' })
+  @Matches(/^[0-9]{16,22}$/, { message: 'iccidInvalid' })
   iccid: string;
 }
 
