@@ -2041,6 +2041,8 @@ export class OrdersService {
       /** Seconds between two supplier calls (vande-1411 #003). */
       pacingMinSec?: number;
       pacingMaxSec?: number;
+      /** A voucher the customer is owed (vande-0612 #004). */
+      couponCode?: string | null;
     },
     /** Part of a bulk order from a file (vande #057). */
     bulk?: BulkOrderTag,
@@ -2095,6 +2097,16 @@ export class OrdersService {
     }
     const plan = resolved[0].plan;
 
+    // A voucher (vande-0612 #004), checked before the account is made: a
+    // bad code must not leave a stray account behind either.
+    const couponCode = dto.couponCode?.trim()
+      ? bulk
+        ? dto.couponCode.trim().toUpperCase()
+        : await this.couponsService.assertUsableForAdminOrders(
+            dto.couponCode.trim(),
+          )
+      : null;
+
     // 2. Resolve the buyer, creating the account when there is none (#041).
     //
     // The whole point of đặt đơn hộ is that the customer does not want to touch
@@ -2108,8 +2120,10 @@ export class OrdersService {
         dto.customerName ?? null,
       ));
 
-    // 3. Build a SubmitOrderDto-compatible payload (no coupon/wallet/referral for manual orders)
+    // 3. Build a SubmitOrderDto-compatible payload: no wallet or referral; a
+    // voucher priced exactly as at checkout (vande-0612 #004).
     const submitDto: SubmitOrderDto = {
+      ...(couponCode ? { couponCode } : {}),
       currency: plan.currency,
       // One line per plan and number of days (#031, vande #014); repeating
       // both adds up the quantity.
@@ -2187,6 +2201,10 @@ export class OrdersService {
       throw new BadRequestException(
         `Đơn ${orderNumber} không còn ở trạng thái chờ thanh toán.`,
       );
+    }
+    // One use of the voucher, as a paid checkout counts it (vande-0612 #004).
+    if (paid.couponCode) {
+      await this.couponsService.applyCoupon(paid.couponCode);
     }
 
     // 6. Provision with providers but mute the auto email — one by one when
@@ -2430,6 +2448,8 @@ export class OrdersService {
       /** Seconds between two eSIMs, a random value of the range (#003). */
       pacingMinSec?: number;
       pacingMaxSec?: number;
+      /** One voucher for every order (vande-0612 #004). */
+      couponCode?: string | null;
       rows: {
         slug: string;
         quantity: number;
@@ -2516,6 +2536,15 @@ export class OrdersService {
       }
     }
 
+    // One voucher for every order of the upload, with uses left for all of
+    // them — checked before the first order (vande-0612 #004).
+    const couponCode = dto.couponCode?.trim()
+      ? await this.couponsService.assertUsableForAdminOrders(
+          dto.couponCode.trim(),
+          groups.size,
+        )
+      : null;
+
     const orders: {
       id: number;
       orderNumber: string;
@@ -2534,6 +2563,7 @@ export class OrdersService {
             quantity,
             ...(periodNum ? { periodNum } : {}),
           })),
+          couponCode,
         },
         tag,
         pacing,

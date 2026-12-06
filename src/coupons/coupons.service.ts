@@ -222,6 +222,39 @@ export class CouponsService {
     };
   }
 
+  /**
+   * An admin placing orders for customers (vande-0612 #004): the code must
+   * exist, be on, not expired, and have uses left for `orders` orders —
+   * checked before any account or order is made. The per-customer limit and
+   * the minimum order are checked per order, as at checkout.
+   */
+  async assertUsableForAdminOrders(code: string, orders = 1): Promise<string> {
+    const coupon = await this.couponRepository.findByCode(code.toUpperCase());
+    if (!coupon) {
+      throw new BadRequestException(`Không tìm thấy voucher ${code}.`);
+    }
+    if (!coupon.isActive || coupon.suspendedAt) {
+      throw new BadRequestException(`Voucher ${coupon.code} đang tắt.`);
+    }
+    if (coupon.expiresAt && new Date(coupon.expiresAt) < new Date()) {
+      throw new BadRequestException(`Voucher ${coupon.code} đã hết hạn.`);
+    }
+    if (coupon.maxUsage !== null) {
+      const pending = await this.orderRepo.count({
+        where: { couponCode: coupon.code, status: 'pending' },
+      });
+      const left = coupon.maxUsage - coupon.usageCount - pending;
+      if (left < orders) {
+        throw new BadRequestException(
+          orders > 1
+            ? `Voucher ${coupon.code} chỉ còn ${Math.max(0, left)} lượt, không đủ cho ${orders} đơn.`
+            : `Voucher ${coupon.code} đã hết lượt dùng.`,
+        );
+      }
+    }
+    return coupon.code;
+  }
+
   async applyCoupon(couponCode: string): Promise<void> {
     const coupon = await this.couponRepository.findByCode(
       couponCode.toUpperCase(),

@@ -128,6 +128,13 @@ export class SubmitManualOrderDto {
   @Min(0)
   @Max(600)
   pacingMaxSec?: number;
+
+  /** A voucher the customer is owed, as on the website (vande-0612 #004). */
+  @ApiPropertyOptional({ example: 'ESIMVN2026' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  couponCode?: string;
 }
 
 /** One row of a bulk upload (vande #057). */
@@ -195,6 +202,13 @@ export class SubmitBulkOrderDto {
   @Min(0)
   @Max(600)
   pacingMaxSec?: number;
+
+  /** One voucher for every order of the upload (vande-0612 #004). */
+  @ApiPropertyOptional({ example: 'ESIMVN2026' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  couponCode?: string;
 
   @ApiProperty({ type: [BulkOrderRowDto] })
   @IsArray()
