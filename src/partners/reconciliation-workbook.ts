@@ -125,8 +125,9 @@ export function wrappedRowHeight(
 }
 
 /**
- * In ngay được, không phải căn chỉnh (doitac-0911 #010): A4 khổ ngang, vừa
- * một trang chiều ngang, căn giữa, lề hẹp.
+ * In ngay được, không phải căn chỉnh (doitac-0911 #010): A4 khổ dọc
+ * (vande-0612 #014 — was landscape), vừa một trang chiều ngang, căn giữa,
+ * lề hẹp.
  */
 export function printReady(
   sheet: Worksheet,
@@ -136,7 +137,7 @@ export function printReady(
   sheet.pageSetup = {
     ...sheet.pageSetup,
     paperSize: 9,
-    orientation: 'landscape',
+    orientation: 'portrait',
     fitToPage: true,
     fitToWidth: 1,
     fitToHeight: opts.onePage ? 1 : 0,

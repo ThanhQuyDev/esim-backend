@@ -163,7 +163,7 @@ describe('File đối soát đối tác phân phối (vande-0411 #013, doitac-09
     // TỔNG CỘNG: the unpaid total is what the statement asks for.
     expect(sheet.getRow(4).getCell(2).value).toBe('TỔNG CỘNG');
     expect(sheet.getRow(4).getCell(8).value).toBe(250_000);
-    expect(sheet.pageSetup.orientation).toBe('landscape');
+    expect(sheet.pageSetup.orientation).toBe('portrait');
   });
 
   it('should be a sales statement with the VAT taken out of the agent price', async () => {

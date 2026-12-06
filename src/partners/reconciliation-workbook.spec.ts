@@ -90,7 +90,7 @@ describe('file đối soát đính kèm', () => {
 
     expect(sheet.pageSetup).toMatchObject({
       paperSize: 9,
-      orientation: 'landscape',
+      orientation: 'portrait',
       fitToPage: true,
       fitToWidth: 1,
       fitToHeight: 1,
@@ -132,7 +132,7 @@ describe('file đối soát đính kèm', () => {
       expect(cell.font.color).toEqual({ argb: 'FFFFFFFF' });
     }
     expect(sheet.pageSetup).toMatchObject({
-      orientation: 'landscape',
+      orientation: 'portrait',
       fitToWidth: 1,
     });
   });
