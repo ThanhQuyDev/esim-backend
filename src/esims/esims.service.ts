@@ -82,6 +82,12 @@ export interface DataUsageResult {
    * hoạt" instead of showing a countdown that has not started (#062).
    */
   activatedAt?: string | null;
+  /**
+   * `activatedAt` is worked out from the supplier's own figures, not the
+   * moment a poll first saw the eSIM in use, so it corrects a stored one
+   * (vande-0612 #010).
+   */
+  activatedAtExact?: boolean;
   /** Added to a phone (downloaded / installed) at (vande #011). */
   installedAt?: string | null;
   /** The phone's EID and model, once the supplier reports them (vande #011). */
@@ -598,6 +604,11 @@ export class EsimsService {
           lastUpdateTime: null,
           ...minutesAndTexts(usage),
         };
+        const activatedAt = await this.airaloActivation(esim, result);
+        if (activatedAt) {
+          result.activatedAt = activatedAt;
+          result.activatedAtExact = true;
+        }
         await this.persistUsageSnapshot(esim, result);
         return result;
       } catch (err) {
@@ -1298,7 +1309,16 @@ export class EsimsService {
     const reported = result.activatedAt ? new Date(result.activatedAt) : null;
     const isActive = (result.status ?? '').toUpperCase() === 'ACTIVE';
     if (reported && !Number.isNaN(reported.getTime())) {
-      if (!esim.activatedAt) patch.activatedAt = reported;
+      const stored = esim.activatedAt
+        ? new Date(esim.activatedAt).getTime()
+        : null;
+      if (
+        stored === null ||
+        (result.activatedAtExact &&
+          Math.abs(stored - reported.getTime()) > 60_000)
+      ) {
+        patch.activatedAt = reported;
+      }
     } else if (isActive && !esim.activatedAt) {
       patch.activatedAt = new Date();
     }
@@ -1315,6 +1335,32 @@ export class EsimsService {
     }
 
     await this.esimsRepository.update(esim.id, patch);
+  }
+
+  /**
+   * When an Airalo eSIM was activated (vande-0612 #010). Airalo reports no
+   * activation time, only the expiry, and its plan runs the bought days from
+   * activation — so activation is the expiry less those days. It used to be
+   * the moment our poll first saw the eSIM in use: hours late, and weeks late
+   * when it was not polled for a while. Not after a top-up (the expiry is then
+   * the new package's) or before activation.
+   */
+  private async airaloActivation(
+    esim: Esim,
+    usage: DataUsageResult,
+  ): Promise<string | null> {
+    if (!usage.expiredAt) return null;
+    if ((usage.status ?? '').toUpperCase() === 'NOT_ACTIVE') return null;
+    const expiry = new Date(usage.expiredAt).getTime();
+    if (Number.isNaN(expiry)) return null;
+    const [stored, topups] = await Promise.all([
+      this.esimsRepository.findByIdWithRelations(esim.id),
+      this.esimsRepository.countTopupsByIccids([esim.iccid]),
+    ]);
+    if (topups.get(esim.iccid)?.count) return null;
+    const days = Number(stored?.plan?.durationDays ?? 0);
+    if (!(days > 0)) return null;
+    return new Date(expiry - days * 86_400_000).toISOString();
   }
 
   /**
