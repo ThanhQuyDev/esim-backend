@@ -622,21 +622,28 @@ export class EsimsService {
         );
         const bytesToMb = (bytes: number) =>
           Math.round((bytes / (1024 * 1024)) * 100) / 100;
-        const result: DataUsageResult = {
-          remaining: bytesToMb(usage.totalData - usage.dataUsage),
-          total: bytesToMb(usage.totalData),
-          dataUsed: bytesToMb(usage.dataUsage),
-          expiredAt: null,
-          isUnlimited: false,
-          // eSIM Access's usage endpoint reports no status, and hardcoding
-          // ACTIVE meant `persistUsageSnapshot` stamped an activation date the
-          // first time we merely POLLED — starting the customer's countdown
-          // before they had used the eSIM. Data actually consumed is the proof
-          // it connected; an eSIM already marked active stays active.
-          status:
-            usage.dataUsage > 0 || esim.activatedAt ? 'ACTIVE' : 'NOT_ACTIVE',
-          lastUpdateTime: usage.lastUpdateTime,
-        };
+        // No usage yet (installed, not activated): what we stored, and the
+        // install time and EID are still asked for below (vande-0612 #007).
+        const result: DataUsageResult = usage
+          ? {
+              remaining: bytesToMb(usage.totalData - usage.dataUsage),
+              total: bytesToMb(usage.totalData),
+              dataUsed: bytesToMb(usage.dataUsage),
+              expiredAt: null,
+              isUnlimited: false,
+              // eSIM Access's usage endpoint reports no status, and hardcoding
+              // ACTIVE meant `persistUsageSnapshot` stamped an activation date
+              // the first time we merely POLLED — starting the customer's
+              // countdown before they had used the eSIM. Data actually
+              // consumed is the proof it connected; an eSIM already marked
+              // active stays active.
+              status:
+                usage.dataUsage > 0 || esim.activatedAt
+                  ? 'ACTIVE'
+                  : 'NOT_ACTIVE',
+              lastUpdateTime: usage.lastUpdateTime,
+            }
+          : this.fallbackFromDb(esim);
         // Install / activation / expiry and the EID come from /esim/query,
         // asked only while one of them is still missing (vande #011).
         if (this.needsTimeline(esim)) {

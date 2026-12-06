@@ -660,7 +660,13 @@ export class EsimAccessService {
     this.logger.log(`EsimAccess eSIM cancelled: esimTranNo=${esimTranNo}`);
   }
 
-  async getDataUsage(esimTranNo: string): Promise<EsimAccessUsageItem> {
+  /**
+   * Data used so far, or `null` while eSIM Access has none to report: an eSIM
+   * installed but not yet activated comes back as an empty list. That used to
+   * throw, and the caller then skipped the install time and EID too
+   * (vande-0612 #007).
+   */
+  async getDataUsage(esimTranNo: string): Promise<EsimAccessUsageItem | null> {
     const baseUrl = this.configService.getOrThrow('esimAccess.baseUrl', {
       infer: true,
     });
@@ -687,12 +693,7 @@ export class EsimAccessService {
       );
     }
 
-    const item = data.obj?.esimUsageList?.[0];
-    if (!item) {
-      throw new Error(`No usage data returned for esimTranNo=${esimTranNo}`);
-    }
-
-    return item;
+    return data.obj?.esimUsageList?.[0] ?? null;
   }
 
   /**
