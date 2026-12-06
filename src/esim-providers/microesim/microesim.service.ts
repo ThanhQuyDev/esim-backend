@@ -454,7 +454,9 @@ export class MicroEsimService {
       dataMb,
       costPrice,
       price: costPrice,
-      retailPrice: costPrice,
+      // MicroEsim quotes no retail price: none (0) rather than the cost, which
+      // read as "giá bán thấp hơn giá vốn" in the CMS (vande-0612 #002).
+      retailPrice: 0,
       currency: 'USD',
       sms: null,
       call: null,

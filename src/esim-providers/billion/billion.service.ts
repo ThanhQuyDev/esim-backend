@@ -542,11 +542,11 @@ export class BillionService {
     // phân vô nghĩa sinh ra từ tỷ giá.
     const costPrice = Math.round(variant.cost * hkdToUsd * 100) / 100;
     // BILLION's own retail price, same currency, for the struck-out price
-    // (vande-2011 #012, 23/11); the cost when F003 gives none.
+    // (vande-2011 #012, 23/11); none (0) when F003 gives none (vande-0612 #002).
     const retailPrice =
       variant.retail != null
         ? Math.round(variant.retail * hkdToUsd * 100) / 100
-        : costPrice;
+        : 0;
 
     const apn = product.apn || product.country?.[0]?.apn || null;
     // Carriers sit in each country's `operatorInfo`, not in `operator` —

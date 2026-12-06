@@ -266,6 +266,21 @@ describe('Dữ liệu kinh doanh không ra ngoài (vande-2011 #041)', () => {
       expect(slightly.retailPrice).toBe('6.00');
     });
 
+    it('should fall back to the setting for a supplier with no retail price (MicroEsim, vande-0612 #002)', () => {
+      const out = scrubBusinessData(
+        plan({
+          provider: 'microesim',
+          price: '3.49',
+          retailPrice: '0.00',
+          discount: '0.00',
+        }),
+        TIERS,
+        0,
+        { ...on, hideSupplier: true },
+      ) as Record<string, unknown>;
+      expect(out.retailPrice).toBe('6.98');
+    });
+
     it('should do nothing when the setting is 0', () => {
       const out = scrubBusinessData(plan({ discount: 0 }), TIERS, 0, {
         autoStrikePercent: 0,
