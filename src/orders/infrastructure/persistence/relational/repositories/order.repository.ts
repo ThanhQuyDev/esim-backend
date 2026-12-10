@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { planNameWithDaysSql } from '../../../../../plans/standard-plan-name';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
   FindOptionsWhere,
@@ -376,7 +377,11 @@ export class OrdersRelationalRepository implements OrderRepository {
         'COALESCE(p.provider, lower("order"."topupProvider"))',
         'provider',
       )
-      .addSelect('COALESCE(p.name, "order"."topupPackageName")', 'planName')
+      // The plan under the naming rule, with the days chosen (vande-0612 #048).
+      .addSelect(
+        `COALESCE(${planNameWithDaysSql('p', 'oi')}, "order"."topupPackageName")`,
+        'planName',
+      )
       .addSelect(
         'COALESCE(p."providerPlanId", "order"."topupPackageId")',
         'providerPlanId',

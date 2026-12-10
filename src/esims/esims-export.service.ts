@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { withChosenDays } from '../plans/standard-plan-name';
 import * as ExcelJS from 'exceljs';
 import { EsimRepository } from './infrastructure/persistence/esim.repository';
 import { FilterEsimDto } from './dto/query-esim.dto';
@@ -147,7 +148,11 @@ export class EsimsExportService {
         id: esim.id,
         iccid: esim.iccid,
         provider: esim.provider ?? '',
-        planName: esim.plan?.name ?? '',
+        // The plan under the naming rule, with the days chosen (vande-0612 #048).
+        planName: withChosenDays(
+          esim.plan?.standardName || esim.plan?.name,
+          days.get(Number(esim.id)),
+        ),
         durationDays:
           days.get(Number(esim.id)) ?? esim.plan?.durationDays ?? '',
         planType: exportPlanTypeLabel(esim.plan?.type),

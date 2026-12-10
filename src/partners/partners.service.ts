@@ -7493,7 +7493,7 @@ export class PartnersService {
               COALESCE(
                 json_agg(
                   json_build_object(
-                    'planName', p.name,
+                    'planName', ${planNameWithDaysSql()},
                     'quantity', oi.quantity,
                     -- Per-line price and whether this particular product came
                     -- back (#023): an order can be half refunded, and the
@@ -7778,7 +7778,7 @@ export class PartnersService {
               COALESCE(
                 json_agg(
                   json_build_object(
-                    'planName', p2.name,
+                    'planName', ${planNameWithDaysSql('p2', 'oi2')},
                     'quantity', oi2.quantity,
                     'vndPrice', oi2."vndPrice",
                     'refunded', oi2.status = 'refunded',
@@ -10366,7 +10366,7 @@ export class PartnersService {
     const lines: Record<string, any>[] = codes.length
       ? await this.dataSource.query(
           `SELECT o."orderNumber", oi.id, oi.quantity, oi."vndPrice",
-                  p.name AS "planName", p.slug AS "planCode", p."dataMb",
+                  ${planNameWithDaysSql()} AS "planName", p.slug AS "planCode", p."dataMb",
                   p.call, p.sms, p."durationDays", p."operatorName", p.speed,
                   p.type,
                   COALESCE(d.name, r.name, p."countryCode") AS destination,
@@ -11947,7 +11947,7 @@ export class PartnersService {
       `SELECT o.id,
               o."orderNumber",
               o."createdAt",
-              p.name AS "planName",
+              ${planNameWithDaysSql()} AS "planName",
               oi.quantity,
               e.iccid,
               e.lpa,

@@ -46,7 +46,9 @@ export class PlansExportService {
 
     worksheet.columns = [
       { header: 'ID', key: 'id', width: 8 },
-      { header: 'Tên gói', key: 'name', width: 30 },
+      // The name under the naming rule, then the supplier's own (vande-0612 #048).
+      { header: 'Tên gói', key: 'name', width: 40 },
+      { header: 'Tên gói của NCC', key: 'supplierName', width: 40 },
       { header: 'Slug', key: 'slug', width: 30 },
       { header: 'Provider', key: 'provider', width: 15 },
       { header: 'Provider Plan ID', key: 'providerPlanId', width: 18 },
@@ -95,7 +97,8 @@ export class PlansExportService {
     plans.forEach((plan: Plan) => {
       worksheet.addRow({
         id: plan.id,
-        name: plan.name,
+        name: plan.standardName || plan.name,
+        supplierName: plan.name,
         slug: plan.slug,
         provider: plan.provider,
         providerPlanId: plan.providerPlanId,
