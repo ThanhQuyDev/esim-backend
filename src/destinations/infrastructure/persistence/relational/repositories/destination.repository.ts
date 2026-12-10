@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Not, Repository } from 'typeorm';
 import { DestinationEntity } from '../entities/destination.entity';
 import { PlanEntity } from '../../../../../plans/infrastructure/persistence/relational/entities/plan.entity';
 import { NullableType } from '../../../../../utils/types/nullable.type';
@@ -198,8 +198,13 @@ export class DestinationsRelationalRepository implements DestinationRepository {
   async findByCountryCode(
     countryCode: Destination['countryCode'],
   ): Promise<NullableType<Destination>> {
+    // The country, never a domestic carrier's page that shares its code
+    // (vande-0612 #018): "Vietnamobile" (Local, VN) was taking Vietnam's
+    // plans from every supplier sync and import, so its plan and sales
+    // columns showed numbers before it had a single eSIM.
     const entity = await this.destinationsRepository.findOne({
-      where: { countryCode },
+      where: { countryCode, esimType: Not('local') },
+      order: { id: 'ASC' },
     });
 
     return entity ? DestinationMapper.toDomain(entity) : null;

@@ -68,7 +68,10 @@ export class RegionsRelationalRepository implements RegionRepository {
         'plan."regionId" = region.id AND plan."isActive" = true AND plan."deletedAt" IS NULL',
       )
       .addSelect(
-        '(SELECT COUNT(*) FROM "destination_region" dr2 WHERE dr2."regionId" = region.id)',
+        // Countries only: a domestic carrier's page is not one (vande-0612 #018).
+        `(SELECT COUNT(*) FROM "destination_region" dr2
+           JOIN "destination" d2 ON d2.id = dr2."destinationId"
+          WHERE dr2."regionId" = region.id AND d2."esimType" <> 'local')`,
         'dest_count',
       )
       .addSelect('MIN(plan."vndPrice")', 'from_price')
@@ -274,7 +277,8 @@ export class RegionsRelationalRepository implements RegionRepository {
     const destinations = await this.regionsRepository.query(
       `SELECT d.* FROM "destination" d
        INNER JOIN "destination_region" dr ON dr."destinationId" = d.id
-       WHERE dr."regionId" = $1 AND d."deletedAt" IS NULL`,
+       WHERE dr."regionId" = $1 AND d."deletedAt" IS NULL
+         AND d."esimType" <> 'local'`,
       [id],
     );
     entity.destinations = destinations;
@@ -307,7 +311,8 @@ export class RegionsRelationalRepository implements RegionRepository {
     const destinations = await this.regionsRepository.query(
       `SELECT d.* FROM "destination" d
        INNER JOIN "destination_region" dr ON dr."destinationId" = d.id
-       WHERE dr."regionId" = $1 AND d."deletedAt" IS NULL`,
+       WHERE dr."regionId" = $1 AND d."deletedAt" IS NULL
+         AND d."esimType" <> 'local'`,
       [entity.id],
     );
     entity.destinations = destinations;
@@ -324,7 +329,8 @@ export class RegionsRelationalRepository implements RegionRepository {
     const destinations = await this.regionsRepository.query(
       `SELECT d.* FROM "destination" d
        INNER JOIN "destination_region" dr ON dr."destinationId" = d.id
-       WHERE dr."regionId" = $1 AND d."deletedAt" IS NULL`,
+       WHERE dr."regionId" = $1 AND d."deletedAt" IS NULL
+         AND d."esimType" <> 'local'`,
       [entity.id],
     );
     entity.destinations = destinations;
@@ -343,7 +349,8 @@ export class RegionsRelationalRepository implements RegionRepository {
     const destinations = await this.regionsRepository.query(
       `SELECT d.* FROM "destination" d
        INNER JOIN "destination_region" dr ON dr."destinationId" = d.id
-       WHERE dr."regionId" = $1 AND d."deletedAt" IS NULL`,
+       WHERE dr."regionId" = $1 AND d."deletedAt" IS NULL
+         AND d."esimType" <> 'local'`,
       [entity.id],
     );
     entity.destinations = destinations;

@@ -43,6 +43,13 @@ export interface LocalCarrierPage {
   descriptionVi: string | null;
   avatarUrl: string | null;
   flagUrl: string | null;
+  /**
+   * The page's address as the admin set it, "esim-vietnamobile" (vi) and
+   * "vnm-esim" (en): the carrier page lives there, not at a made-up
+   * "/esim-vnm" (vande-0612 #018).
+   */
+  slug: string | null;
+  slugVi: string | null;
   parentId: number | null;
   /**
    * The destination it belongs to, "Việt Nam": the search suggests it along
@@ -1173,6 +1180,8 @@ export class PlansService implements OnApplicationBootstrap {
         descriptionVi: d.descriptionVi ?? null,
         avatarUrl: d.avatarUrl ?? null,
         flagUrl: d.flagUrl ?? null,
+        slug: d.slug ?? null,
+        slugVi: d.slugVi ?? null,
         parentId: d.parentId ?? null,
         parent: await parentOf(d.parentId),
       });
