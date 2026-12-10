@@ -72,4 +72,12 @@ export class CreateOrderItemDto {
   @IsOptional()
   @IsNumber()
   periodNum?: number | null;
+
+  @ApiPropertyOptional({
+    type: Number,
+    description: 'The city page it was bought on (vande-0612 #022)',
+  })
+  @IsOptional()
+  @IsNumber()
+  sourceDestinationId?: number | null;
 }

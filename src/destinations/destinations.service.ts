@@ -113,10 +113,34 @@ export class DestinationsService {
    * so the storefront redirects the old link to the current one.
    */
   async findBySlugOrFormer(slug: string) {
-    const found = await this.destinationsRepository.findBySlug(slug);
-    if (found) return found;
-    const current = await this.destinationsRepository.findRenamedSlug(slug);
-    return current ? this.destinationsRepository.findBySlug(current) : null;
+    let found = await this.destinationsRepository.findBySlug(slug);
+    if (!found) {
+      const current = await this.destinationsRepository.findRenamedSlug(slug);
+      found = current
+        ? await this.destinationsRepository.findBySlug(current)
+        : null;
+    }
+    return found ? this.withParent(found) : null;
+  }
+
+  /** A city's page names its country (vande-0612 #022). */
+  private async withParent(destination: Destination): Promise<Destination> {
+    if (!destination.parentId) return destination;
+    const parent = await this.destinationsRepository.findById(
+      destination.parentId,
+    );
+    destination.parent = parent
+      ? {
+          id: Number(parent.id),
+          name: parent.name,
+          title: parent.title ?? null,
+          titleVi: parent.titleVi ?? null,
+          slug: parent.slug,
+          slugVi: parent.slugVi ?? null,
+          flagUrl: parent.flagUrl ?? null,
+        }
+      : null;
+    return destination;
   }
 
   findBySlug(slug: Destination['slug']): Promise<NullableType<Destination>> {

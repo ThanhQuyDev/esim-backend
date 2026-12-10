@@ -64,6 +64,10 @@ export class OrderItemEntity extends EntityRelationalHelper {
   @Column({ type: 'int', nullable: true, default: null })
   periodNum: number | null;
 
+  /** The city page it was bought on ("Hà Nội" under Vietnam), for that page's own sales count (vande-0612 #022). */
+  @Column({ type: 'int', nullable: true, default: null })
+  sourceDestinationId: number | null;
+
   /** Times the supplier was asked to take this line (vande #003). */
   @Column({ type: 'int', default: 0 })
   provisionAttempts: number;

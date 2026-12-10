@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Not, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import { DestinationEntity } from '../entities/destination.entity';
 import { PlanEntity } from '../../../../../plans/infrastructure/persistence/relational/entities/plan.entity';
 import { NullableType } from '../../../../../utils/types/nullable.type';
@@ -14,6 +14,12 @@ import { DestinationMapper } from '../mappers/destination.mapper';
 import { IPaginationOptions } from '../../../../../utils/types/pagination-options';
 import { buildProvidersTextFilter } from '../../../../../utils/providers-text-filter';
 import { applySafeSort } from '../../../../../utils/safe-sort';
+
+/**
+ * The destination whose plans this one sells: a city under a country
+ * ("Hà Nội" under Vietnam) sells the country's (vande-0612 #022).
+ */
+const SELLS_PLANS_OF = `COALESCE(destination."parentId", destination.id)`;
 
 @Injectable()
 export class DestinationsRelationalRepository implements DestinationRepository {
@@ -45,7 +51,7 @@ export class DestinationsRelationalRepository implements DestinationRepository {
         return subQuery
           .select('MIN(plan."vndPrice")', 'fromPrice')
           .from(PlanEntity, 'plan')
-          .where('plan."destinationId" = destination.id')
+          .where(`plan."destinationId" = ${SELLS_PLANS_OF}`)
           .andWhere('plan."isActive" = true')
           .andWhere('plan."deletedAt" IS NULL');
       }, 'fromPrice')
@@ -55,7 +61,7 @@ export class DestinationsRelationalRepository implements DestinationRepository {
         return subQuery
           .select('COUNT(*)', 'planCount')
           .from(PlanEntity, 'plan')
-          .where('plan."destinationId" = destination.id')
+          .where(`plan."destinationId" = ${SELLS_PLANS_OF}`)
           .andWhere('plan."isActive" = true')
           .andWhere('plan."deletedAt" IS NULL');
       }, 'planCount');
@@ -79,7 +85,7 @@ export class DestinationsRelationalRepository implements DestinationRepository {
     }
     if (filterOptions?.hasPlans) {
       qb.andWhere(
-        `EXISTS (SELECT 1 FROM "plan" hp WHERE hp."destinationId" = destination.id AND hp."isActive" = true AND hp."deletedAt" IS NULL)`,
+        `EXISTS (SELECT 1 FROM "plan" hp WHERE hp."destinationId" = ${SELLS_PLANS_OF} AND hp."isActive" = true AND hp."deletedAt" IS NULL)`,
       );
     }
     if (filterOptions?.mobileHome) {
@@ -109,13 +115,29 @@ export class DestinationsRelationalRepository implements DestinationRepository {
       // they can see must find the destination.
       // Slugs only for the CMS (`searchSlug`): every slug starts with "esim-",
       // so on the storefront "esim" or "sim" would match the entire catalogue.
+      // `destination.x` is resolved by TypeORM; the raw `city` alias is quoted.
+      const col = (d: string, c: string) =>
+        d === 'destination' ? `destination.${c}` : `${d}."${c}"`;
+      const matches = (d: string) => `(${col(d, 'name')} ILIKE :search
+          OR ${col(d, 'title')} ILIKE :search
+          OR ${col(d, 'titleVi')} ILIKE :search
+          OR ${col(d, 'keySearch')} ILIKE :search
+          ${filterOptions.searchSlug ? `OR ${col(d, 'slug')} ILIKE :search OR ${col(d, 'slugVi')} ILIKE :search` : ''})`;
+      // A city's country code is its country's (vande-0612 #022): typing "VN"
+      // finds Vietnam, not Hà Nội. And on the storefront a city brings its
+      // country along — "Hà Nội" suggests Vietnam too — but not the reverse.
       qb.andWhere(
-        `(destination.name ILIKE :search
-          OR destination.title ILIKE :search
-          OR destination.titleVi ILIKE :search
-          OR destination.keySearch ILIKE :search
-          OR destination.countryCode ILIKE :search
-          ${filterOptions.searchSlug ? 'OR destination.slug ILIKE :search OR destination.slugVi ILIKE :search' : ''})`,
+        `(${matches('destination')}
+          OR (destination.parentId IS NULL AND destination.countryCode ILIKE :search)
+          ${
+            filterOptions.searchSlug
+              ? ''
+              : `OR EXISTS (SELECT 1 FROM "destination" city
+                    WHERE city."parentId" = destination.id
+                      AND city."deletedAt" IS NULL AND city."isActive" = true
+                      AND COALESCE(city."esimType", 'travel') <> 'local'
+                      AND ${matches('city')})`
+          })`,
         { search: `%${filterOptions.search}%` },
       );
     }
@@ -202,10 +224,20 @@ export class DestinationsRelationalRepository implements DestinationRepository {
     // (vande-0612 #018): "Vietnamobile" (Local, VN) was taking Vietnam's
     // plans from every supplier sync and import, so its plan and sales
     // columns showed numbers before it had a single eSIM.
-    const entity = await this.destinationsRepository.findOne({
-      where: { countryCode, esimType: Not('local') },
-      order: { id: 'ASC' },
-    });
+    //
+    // The country itself, before a city under it (vande-0612 #022): "Hà Nội"
+    // (VN, under Vietnam) took every Vietnamese plan whenever the database
+    // happened to return it first, and Honduras's while it was typed "HN".
+    // Its plans then came and went with each supplier sync, and so did the
+    // city in search and on "Tất cả điểm đến".
+    const entity = await this.destinationsRepository
+      .createQueryBuilder('d')
+      .where('d."countryCode" = :countryCode', { countryCode })
+      .andWhere(`COALESCE(d."esimType", 'travel') <> 'local'`)
+      .andWhere('d."deletedAt" IS NULL')
+      .orderBy('CASE WHEN d."parentId" IS NULL THEN 0 ELSE 1 END', 'ASC')
+      .addOrderBy('d.id', 'ASC')
+      .getOne();
 
     return entity ? DestinationMapper.toDomain(entity) : null;
   }
@@ -236,7 +268,12 @@ export class DestinationsRelationalRepository implements DestinationRepository {
       this.destinationsRepository.create(
         DestinationMapper.toPersistence({
           ...DestinationMapper.toDomain(entity),
-          ...payload,
+          // A key that is not sent keeps its value (vande-0612 #022): spread
+          // as `undefined`, "Slug (VI)" was written back as empty by any save
+          // that left it out, and the Vietnamese page went to 404.
+          ...Object.fromEntries(
+            Object.entries(payload).filter(([, v]) => v !== undefined),
+          ),
         }),
       ),
     );

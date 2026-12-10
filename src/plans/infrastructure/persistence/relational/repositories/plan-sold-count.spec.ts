@@ -25,7 +25,7 @@ describe('PlansRelationalRepository.recalculateSoldCounts', () => {
     await repository.recalculateSoldCounts();
 
     expect(typeorm.manager.transaction).toHaveBeenCalledTimes(1);
-    expect(manager.query).toHaveBeenCalledTimes(3);
+    expect(manager.query).toHaveBeenCalledTimes(4);
     expect(sql(manager.query.mock.calls[0])).toContain('UPDATE "plan" p');
     expect(sql(manager.query.mock.calls[1])).toContain(
       'UPDATE "destination" t',
@@ -36,6 +36,21 @@ describe('PlansRelationalRepository.recalculateSoldCounts', () => {
     expect(sql(manager.query.mock.calls[2])).toContain('UPDATE "region" t');
     expect(sql(manager.query.mock.calls[2])).toContain(
       'p."regionId" = t2."id"',
+    );
+  });
+
+  it("should count a city's own page sales, not its country's plans (vande-0612 #022)", async () => {
+    const { manager, repository } = setup();
+
+    await repository.recalculateSoldCounts();
+
+    const city = sql(manager.query.mock.calls[3]);
+    expect(city).toContain('UPDATE "destination" t');
+    expect(city).toContain('oi."sourceDestinationId" = c."id"');
+    expect(city).toContain('c."parentId" IS NOT NULL');
+    // Completed items of paid orders only, as for every other count.
+    expect(manager.query.mock.calls[3][1]).toEqual(
+      manager.query.mock.calls[0][1],
     );
   });
 

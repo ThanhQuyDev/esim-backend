@@ -21,6 +21,7 @@ export class OrderItemMapper {
     domainEntity.vndPrice = Number(raw.vndPrice);
     domainEntity.vndCostPrice = Number(raw.vndCostPrice);
     domainEntity.periodNum = raw.periodNum;
+    domainEntity.sourceDestinationId = raw.sourceDestinationId ?? null;
     domainEntity.provisionAttempts = raw.provisionAttempts ?? 0;
     domainEntity.lastProvisionError = raw.lastProvisionError ?? null;
     domainEntity.lastProvisionAttemptAt = raw.lastProvisionAttemptAt ?? null;
@@ -46,6 +47,8 @@ export class OrderItemMapper {
     persistenceEntity.vndPrice = domainEntity.vndPrice ?? 0;
     persistenceEntity.vndCostPrice = domainEntity.vndCostPrice ?? 0;
     persistenceEntity.periodNum = domainEntity.periodNum ?? null;
+    persistenceEntity.sourceDestinationId =
+      domainEntity.sourceDestinationId ?? null;
     persistenceEntity.provisionAttempts = domainEntity.provisionAttempts ?? 0;
     persistenceEntity.lastProvisionError =
       domainEntity.lastProvisionError ?? null;

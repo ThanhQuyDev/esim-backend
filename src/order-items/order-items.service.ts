@@ -28,6 +28,7 @@ export class OrderItemsService {
       vndPrice: createOrderItemDto.vndPrice ?? 0,
       vndCostPrice: createOrderItemDto.vndCostPrice ?? 0,
       periodNum: createOrderItemDto.periodNum ?? null,
+      sourceDestinationId: createOrderItemDto.sourceDestinationId ?? null,
     });
   }
 

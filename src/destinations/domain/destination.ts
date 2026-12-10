@@ -52,6 +52,22 @@ export class Destination {
   @ApiPropertyOptional({ type: Number, example: 1 })
   parentId: number | null;
 
+  /**
+   * On the page of a city under a country ("Hà Nội" under Vietnam): the
+   * country, whose plans the city sells and whose name the cart shows
+   * (vande-0612 #022).
+   */
+  @ApiPropertyOptional({ type: Object })
+  parent?: {
+    id: number;
+    name: string;
+    title: string | null;
+    titleVi: string | null;
+    slug: string;
+    slugVi: string | null;
+    flagUrl: string | null;
+  } | null;
+
   @ApiPropertyOptional({
     type: String,
     example: 'https://example.com/flags/jp.png',

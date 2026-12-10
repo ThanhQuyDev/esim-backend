@@ -119,6 +119,19 @@ export class SubmitOrderItemDto {
   @Min(1)
   @Max(365)
   periodNum?: number;
+
+  @ApiPropertyOptional({
+    type: Number,
+    example: 228,
+    description:
+      'The city page ("Hà Nội" under Vietnam) the plan was put in the cart on, ' +
+      'for the sales count of that page (vande-0612 #022). Ignored unless the ' +
+      'destination is a city under the country of the plan.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  sourceDestinationId?: number;
 }
 
 export class SubmitOrderDto {

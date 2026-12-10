@@ -1175,6 +1175,7 @@ export class OrdersService {
     for (const item of planDetails) {
       const unitVndCostPrice = costOf(item);
       const itemVndCostPrice = unitVndCostPrice * item.quantity;
+      const sourceDestinationId = await this.citySoldOn(item);
 
       // Gadget Korea returns one topupId per unit and the webhook fires once
       // per topupId, so expand into one order-item per unit (quantity = 1
@@ -1194,6 +1195,7 @@ export class OrdersService {
             vndPrice: getDiscountedVndPrice(item.plan, item.periodNum, tiers),
             vndCostPrice: unitVndCostPrice,
             periodNum: item.periodNum ?? null,
+            sourceDestinationId,
           });
         }
         continue;
@@ -1213,6 +1215,7 @@ export class OrdersService {
           item.quantity,
         vndCostPrice: itemVndCostPrice,
         periodNum: item.periodNum ?? null,
+        sourceDestinationId,
       });
     }
 
@@ -1220,6 +1223,23 @@ export class OrdersService {
     await this.createInvoiceForCheckoutIfRequested(order, dto.invoice);
 
     return order;
+  }
+
+  /**
+   * The city page a line was bought on, kept only when that page really is a
+   * city under the plan's country (vande-0612 #022): its "Lượt bán" counts
+   * these lines, so a made-up id must not move it.
+   */
+  private async citySoldOn(item: OrderPlanDetail): Promise<number | null> {
+    const id = Number(item.sourceDestinationId);
+    const country = Number(item.plan.destinationId);
+    if (!(id > 0) || !(country > 0)) return null;
+    const rows: unknown[] = await this.dataSource.query(
+      `SELECT 1 FROM "destination"
+        WHERE "id" = $1 AND "parentId" = $2 AND "deletedAt" IS NULL`,
+      [id, country],
+    );
+    return rows.length ? id : null;
   }
 
   private async calculateOrderPricing(

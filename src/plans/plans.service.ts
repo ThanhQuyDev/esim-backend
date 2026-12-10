@@ -1066,7 +1066,9 @@ export class PlansService implements OnApplicationBootstrap {
       // Travel eSIMs only: a "Local" plan (eSIM nội địa) belongs on its
       // carrier's own page, never among Vietnam's travel eSIMs (doitac-1410 #072).
       filterOptions: {
-        destinationId: destination.id,
+        // A city under a country ("Hà Nội" under Vietnam) sells all of the
+        // country's plans (vande-0612 #022); its own id holds none.
+        destinationId: destination.parentId ?? destination.id,
         isActive: true,
         isDomesticEsim: false,
       },

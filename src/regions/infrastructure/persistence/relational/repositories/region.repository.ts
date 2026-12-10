@@ -210,6 +210,15 @@ export class RegionsRelationalRepository implements RegionRepository {
           OR dest.name ILIKE :search
           OR dest.title ILIKE :search
           OR dest."titleVi" ILIKE :search
+          -- A city finds the regions of its country: "Hà Nội" → those with
+          -- Vietnam (vande-0612 #022).
+          OR EXISTS (SELECT 1 FROM "destination" city
+                      WHERE city."parentId" = dest.id
+                        AND city."deletedAt" IS NULL AND city."isActive" = true
+                        AND COALESCE(city."esimType", 'travel') <> 'local'
+                        AND (city.name ILIKE :search OR city.title ILIKE :search
+                          OR city."titleVi" ILIKE :search
+                          OR city."keySearch" ILIKE :search))
           ${filterOptions.searchSlug ? 'OR region.slug ILIKE :search OR region."slugVi" ILIKE :search' : ''})`,
         { search: `%${filterOptions.search}%` },
       );

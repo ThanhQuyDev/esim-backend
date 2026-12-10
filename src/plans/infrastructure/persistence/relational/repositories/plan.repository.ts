@@ -524,6 +524,26 @@ export class PlansRelationalRepository implements PlanRepository {
           WHERE t."id" = x."id" AND t."soldCount" <> x."qty"`,
         );
       }
+
+      // A city under a country ("Hà Nội" under Vietnam) sells the country's
+      // plans, so it holds none: its count is the lines bought on its own
+      // page (vande-0612 #022).
+      await manager.query(
+        `UPDATE "destination" t SET "soldCount" = x."qty"
+        FROM (
+          SELECT c."id", COALESCE(SUM(oi."quantity") FILTER (
+              WHERE oi."status" = ANY($1) AND o."status" = ANY($2)
+                AND o."deletedAt" IS NULL), 0)::int AS "qty"
+          FROM "destination" c
+          LEFT JOIN "order_item" oi ON oi."sourceDestinationId" = c."id"
+          LEFT JOIN "order" o ON o."id" = oi."orderId"
+          WHERE c."parentId" IS NOT NULL
+            AND COALESCE(c."esimType", 'travel') <> 'local'
+          GROUP BY c."id"
+        ) x
+        WHERE t."id" = x."id" AND t."soldCount" <> x."qty"`,
+        params,
+      );
     });
   }
 

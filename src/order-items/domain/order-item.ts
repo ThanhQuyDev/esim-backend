@@ -54,6 +54,13 @@ export class OrderItem {
   })
   periodNum: number | null;
 
+  @ApiPropertyOptional({
+    type: Number,
+    description:
+      'The city page it was bought on, for the sales count of that page (vande-0612 #022)',
+  })
+  sourceDestinationId?: number | null;
+
   @ApiProperty({
     type: Number,
     description: 'Times the supplier was asked to take this line (vande #003)',
