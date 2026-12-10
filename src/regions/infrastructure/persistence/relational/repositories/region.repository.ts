@@ -15,6 +15,7 @@ import { RegionRepository } from '../../region.repository';
 import { RegionMapper } from '../mappers/region.mapper';
 import { IPaginationOptions } from '../../../../../utils/types/pagination-options';
 import { buildProvidersTextFilter } from '../../../../../utils/providers-text-filter';
+import { searchTerm } from '../../../../../utils/nfc';
 
 @Injectable()
 export class RegionsRelationalRepository implements RegionRepository {
@@ -204,23 +205,23 @@ export class RegionsRelationalRepository implements RegionRepository {
       // `dest` is a raw table join (not an entity alias), so its camelCase
       // columns must stay double-quoted or Postgres folds them to lowercase.
       qb.andWhere(
-        `(region.name ILIKE :search
-          OR region.title ILIKE :search
-          OR region."titleVi" ILIKE :search
-          OR dest.name ILIKE :search
-          OR dest.title ILIKE :search
-          OR dest."titleVi" ILIKE :search
+        `(normalize(region.name, NFC) ILIKE :search
+          OR normalize(region.title, NFC) ILIKE :search
+          OR normalize(region."titleVi", NFC) ILIKE :search
+          OR normalize(dest.name, NFC) ILIKE :search
+          OR normalize(dest.title, NFC) ILIKE :search
+          OR normalize(dest."titleVi", NFC) ILIKE :search
           -- A city finds the regions of its country: "Hà Nội" → those with
           -- Vietnam (vande-0612 #022).
           OR EXISTS (SELECT 1 FROM "destination" city
                       WHERE city."parentId" = dest.id
                         AND city."deletedAt" IS NULL AND city."isActive" = true
                         AND COALESCE(city."esimType", 'travel') <> 'local'
-                        AND (city.name ILIKE :search OR city.title ILIKE :search
-                          OR city."titleVi" ILIKE :search
-                          OR city."keySearch" ILIKE :search))
+                        AND (normalize(city.name, NFC) ILIKE :search OR normalize(city.title, NFC) ILIKE :search
+                          OR normalize(city."titleVi", NFC) ILIKE :search
+                          OR normalize(city."keySearch", NFC) ILIKE :search))
           ${filterOptions.searchSlug ? 'OR region.slug ILIKE :search OR region."slugVi" ILIKE :search' : ''})`,
-        { search: `%${filterOptions.search}%` },
+        { search: `%${searchTerm(filterOptions.search)}%` },
       );
     }
 

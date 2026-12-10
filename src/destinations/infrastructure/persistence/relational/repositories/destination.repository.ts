@@ -14,6 +14,7 @@ import { DestinationMapper } from '../mappers/destination.mapper';
 import { IPaginationOptions } from '../../../../../utils/types/pagination-options';
 import { buildProvidersTextFilter } from '../../../../../utils/providers-text-filter';
 import { applySafeSort } from '../../../../../utils/safe-sort';
+import { searchTerm } from '../../../../../utils/nfc';
 
 /**
  * The destination whose plans this one sells: a city under a country
@@ -118,10 +119,12 @@ export class DestinationsRelationalRepository implements DestinationRepository {
       // `destination.x` is resolved by TypeORM; the raw `city` alias is quoted.
       const col = (d: string, c: string) =>
         d === 'destination' ? `destination.${c}` : `${d}."${c}"`;
-      const matches = (d: string) => `(${col(d, 'name')} ILIKE :search
-          OR ${col(d, 'title')} ILIKE :search
-          OR ${col(d, 'titleVi')} ILIKE :search
-          OR ${col(d, 'keySearch')} ILIKE :search
+      const matches = (
+        d: string,
+      ) => `(normalize(${col(d, 'name')}, NFC) ILIKE :search
+          OR normalize(${col(d, 'title')}, NFC) ILIKE :search
+          OR normalize(${col(d, 'titleVi')}, NFC) ILIKE :search
+          OR normalize(${col(d, 'keySearch')}, NFC) ILIKE :search
           ${filterOptions.searchSlug ? `OR ${col(d, 'slug')} ILIKE :search OR ${col(d, 'slugVi')} ILIKE :search` : ''})`;
       // A city's country code is its country's (vande-0612 #022): typing "VN"
       // finds Vietnam, not Hà Nội. And on the storefront a city brings its
@@ -138,7 +141,9 @@ export class DestinationsRelationalRepository implements DestinationRepository {
                       AND COALESCE(city."esimType", 'travel') <> 'local'
                       AND ${matches('city')})`
           })`,
-        { search: `%${filterOptions.search}%` },
+        // Both sides in NFC (vande-0612 #032): stored and typed Vietnamese may
+        // come in different Unicode forms.
+        { search: `%${searchTerm(filterOptions.search)}%` },
       );
     }
 

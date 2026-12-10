@@ -18,6 +18,7 @@ import { AllConfigType } from './config/config.type';
 import { ResolvePromisesInterceptor } from './utils/serializer.interceptor';
 import { corsOrigin } from './utils/cors-origins';
 import { PriceDisplayService } from './profit-margins/price-display.service';
+import { NfcQueryPipe } from './utils/nfc';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
@@ -38,7 +39,7 @@ async function bootstrap() {
   app.enableVersioning({
     type: VersioningType.URI,
   });
-  app.useGlobalPipes(new ValidationPipe(validationOptions));
+  app.useGlobalPipes(new NfcQueryPipe(), new ValidationPipe(validationOptions));
   // Margin tiers for day-pass prices, read at most once a minute.
   const plansService = app.get(PlansService, { strict: false });
   let tierCache: { at: number; tiers: MarginTier[] } | null = null;
