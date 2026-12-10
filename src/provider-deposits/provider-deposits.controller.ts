@@ -37,8 +37,16 @@ export class ProviderDepositsController {
   @ApiOkResponse({ type: [ProviderDepositSummaryDto] })
   @Get('summary')
   @HttpCode(HttpStatus.OK)
-  async summary(): Promise<{ data: ProviderDepositSummaryDto[] }> {
-    return { data: await this.service.getSummary() };
+  async summary(): Promise<{
+    data: ProviderDepositSummaryDto[];
+    usdToVndRate: number | null;
+  }> {
+    const [data, usdToVndRate] = await Promise.all([
+      this.service.getSummary(),
+      this.service.usdToVndRate(),
+    ]);
+    // The rate the table's USD view converts at (vande-0612 #023).
+    return { data, usdToVndRate };
   }
 
   /** Ledger entries, newest first; pass `provider` to see just one supplier. */

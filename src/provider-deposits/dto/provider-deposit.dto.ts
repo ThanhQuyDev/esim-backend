@@ -3,13 +3,18 @@ import { Type } from 'class-transformer';
 import {
   IsDateString,
   IsEnum,
+  IsIn,
   IsInt,
   IsNumber,
   IsOptional,
   IsString,
   MaxLength,
+  Min,
 } from 'class-validator';
-import { ProviderDepositEntryType } from '../infrastructure/persistence/relational/entities/provider-deposit-entry.entity';
+import {
+  ProviderDepositCurrency,
+  ProviderDepositEntryType,
+} from '../infrastructure/persistence/relational/entities/provider-deposit-entry.entity';
 
 export class CreateProviderDepositEntryDto {
   @ApiProperty({ example: 'esimaccess' })
@@ -42,6 +47,42 @@ export class CreateProviderDepositEntryDto {
   @IsNumber()
   reportedBalanceVnd?: number | null;
 
+  @ApiPropertyOptional({
+    enum: ['VND', 'USD'],
+    default: 'VND',
+    description: 'Currency the amounts are typed in (vande-0612 #023).',
+  })
+  @IsOptional()
+  @IsIn(['VND', 'USD'])
+  currency?: ProviderDepositCurrency;
+
+  @ApiPropertyOptional({
+    example: 2000,
+    description:
+      'Movement in `currency`. Takes the place of amountVnd when sent; a USD amount is turned into VND at exchangeRate.',
+  })
+  @IsOptional()
+  @IsNumber()
+  amount?: number;
+
+  @ApiPropertyOptional({
+    example: 1650.5,
+    description: 'The supplier balance in `currency`.',
+  })
+  @IsOptional()
+  @IsNumber()
+  reportedBalance?: number | null;
+
+  @ApiPropertyOptional({
+    example: 26300,
+    description:
+      'VND for one dollar, for a USD entry. Left out, the current rate is used.',
+  })
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  exchangeRate?: number;
+
   @ApiPropertyOptional({ example: 'Chuyển khoản Techcombank 12/09' })
   @IsOptional()
   @IsString()
@@ -69,6 +110,42 @@ export class UpdateProviderDepositEntryDto {
   @IsOptional()
   @IsNumber()
   reportedBalanceVnd?: number | null;
+
+  @ApiPropertyOptional({
+    enum: ['VND', 'USD'],
+    default: 'VND',
+    description: 'Currency the amounts are typed in (vande-0612 #023).',
+  })
+  @IsOptional()
+  @IsIn(['VND', 'USD'])
+  currency?: ProviderDepositCurrency;
+
+  @ApiPropertyOptional({
+    example: 2000,
+    description:
+      'Movement in `currency`. Takes the place of amountVnd when sent; a USD amount is turned into VND at exchangeRate.',
+  })
+  @IsOptional()
+  @IsNumber()
+  amount?: number;
+
+  @ApiPropertyOptional({
+    example: 1650.5,
+    description: 'The supplier balance in `currency`.',
+  })
+  @IsOptional()
+  @IsNumber()
+  reportedBalance?: number | null;
+
+  @ApiPropertyOptional({
+    example: 26300,
+    description:
+      'VND for one dollar, for a USD entry. Left out, the current rate is used.',
+  })
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  exchangeRate?: number;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -141,4 +218,24 @@ export class ProviderDepositSummaryDto {
 
   @ApiProperty({ example: 3 })
   entryCount: number;
+
+  @ApiProperty({
+    enum: ['VND', 'USD'],
+    description:
+      'Currency of its latest money entry, the one its deposit is kept in (vande-0612 #023).',
+  })
+  currency: ProviderDepositCurrency;
+
+  @ApiProperty({
+    nullable: true,
+    description:
+      'The same row in dollars: dollar entries as typed, VND and spend at the current rate (vande-0612 #023). Null when no rate is known.',
+  })
+  usd: {
+    deposited: number;
+    spent: number;
+    expected: number;
+    reported: number | null;
+    difference: number | null;
+  } | null;
 }

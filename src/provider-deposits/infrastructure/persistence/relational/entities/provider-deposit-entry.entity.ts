@@ -19,6 +19,8 @@ export enum ProviderDepositEntryType {
   Reconciliation = 'reconciliation',
 }
 
+export type ProviderDepositCurrency = 'VND' | 'USD';
+
 @Entity({ name: 'provider_deposit_entry' })
 export class ProviderDepositEntryEntity extends EntityRelationalHelper {
   @PrimaryGeneratedColumn()
@@ -50,6 +52,27 @@ export class ProviderDepositEntryEntity extends EntityRelationalHelper {
    */
   @Column({ type: 'decimal', precision: 14, scale: 0, nullable: true })
   reportedBalanceVnd: number | null;
+
+  /**
+   * The currency the admin typed the amounts in (vande-0612 #023). A supplier
+   * paid in dollars is entered in dollars; `amountVnd` / `reportedBalanceVnd`
+   * hold the same figures in VND at `exchangeRate`, so the balance can be set
+   * against the spend, which is VND.
+   */
+  @Column({ type: String, length: 3, default: 'VND' })
+  currency: ProviderDepositCurrency;
+
+  /** The amount as typed, in `currency`. */
+  @Column({ type: 'decimal', precision: 16, scale: 2, nullable: true })
+  amount: number | null;
+
+  /** The supplier's balance as typed, in `currency`. */
+  @Column({ type: 'decimal', precision: 16, scale: 2, nullable: true })
+  reportedBalance: number | null;
+
+  /** VND for one dollar when a USD entry was recorded. */
+  @Column({ type: 'decimal', precision: 12, scale: 2, nullable: true })
+  exchangeRate: number | null;
 
   @Column({ type: String, length: 500, nullable: true })
   note: string | null;

@@ -4,13 +4,14 @@ import { OrderItemEntity } from '../order-items/infrastructure/persistence/relat
 import { ProviderDepositEntryEntity } from './infrastructure/persistence/relational/entities/provider-deposit-entry.entity';
 import { ProviderDepositsController } from './provider-deposits.controller';
 import { ProviderDepositsService } from './provider-deposits.service';
+import { ExchangeRateService } from '../plans/exchange-rate.service';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([ProviderDepositEntryEntity, OrderItemEntity]),
   ],
   controllers: [ProviderDepositsController],
-  providers: [ProviderDepositsService],
+  providers: [ProviderDepositsService, ExchangeRateService],
   exports: [ProviderDepositsService],
 })
 export class ProviderDepositsModule {}

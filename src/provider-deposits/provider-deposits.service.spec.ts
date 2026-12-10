@@ -121,3 +121,176 @@ describe('ProviderDepositsService.getSummary', () => {
     expect(row.differenceVnd).toBeNull();
   });
 });
+
+describe('ProviderDepositsService entries in USD or VND (vande-0612 #023)', () => {
+  function makeWriter(rate: number | null = 26_000) {
+    const saved: Record<string, unknown>[] = [];
+    const entriesRepository = {
+      create: jest.fn((x: Record<string, unknown>) => x),
+      save: jest.fn((x: Record<string, unknown>) => {
+        saved.push({ ...x });
+        return Promise.resolve(x);
+      }),
+      findOne: jest.fn(),
+    };
+    const service = new ProviderDepositsService(
+      entriesRepository as never,
+      {} as never,
+      { getUsdToVndRate: jest.fn().mockResolvedValue(rate) } as never,
+    );
+    return { service, saved, entriesRepository };
+  }
+
+  it('should keep a dollar deposit as typed and count it in VND at the rate', async () => {
+    const { service, saved } = makeWriter();
+
+    await service.createEntry({
+      provider: 'Airalo',
+      currency: 'USD',
+      amount: 2000,
+      reportedBalance: 1650.5,
+    });
+
+    expect(saved[0]).toMatchObject({
+      provider: 'airalo',
+      currency: 'USD',
+      amount: 2000,
+      reportedBalance: 1650.5,
+      exchangeRate: 26_000,
+      amountVnd: 52_000_000,
+      reportedBalanceVnd: 42_913_000,
+    });
+  });
+
+  it('should use the rate the admin typed over the current one', async () => {
+    const { service, saved } = makeWriter();
+
+    await service.createEntry({
+      provider: 'airalo',
+      currency: 'USD',
+      amount: 100,
+      exchangeRate: 25_500,
+    });
+
+    expect(saved[0]).toMatchObject({
+      exchangeRate: 25_500,
+      amountVnd: 2_550_000,
+    });
+  });
+
+  it('should read an entry from an older screen as VND, as before', async () => {
+    const { service, saved } = makeWriter();
+
+    await service.createEntry({
+      provider: 'esimaccess',
+      amountVnd: 78_330_000,
+      reportedBalanceVnd: 1_000_000,
+    });
+
+    expect(saved[0]).toMatchObject({
+      currency: 'VND',
+      amount: 78_330_000,
+      amountVnd: 78_330_000,
+      reportedBalanceVnd: 1_000_000,
+      exchangeRate: null,
+    });
+  });
+
+  it('should refuse a dollar entry when no rate is known', async () => {
+    const { service } = makeWriter(null);
+
+    await expect(
+      service.createEntry({ provider: 'airalo', currency: 'USD', amount: 10 }),
+    ).rejects.toThrow('tỷ giá');
+  });
+
+  it('should keep the rate of an entry when only its amount is corrected', async () => {
+    const { service, saved, entriesRepository } = makeWriter(30_000);
+    entriesRepository.findOne.mockResolvedValue({
+      id: 7,
+      currency: 'USD',
+      amount: '100.00',
+      reportedBalance: null,
+      exchangeRate: '25000.00',
+      amountVnd: '2500000',
+      reportedBalanceVnd: null,
+    });
+
+    await service.updateEntry(7, { amount: 120 });
+
+    expect(saved[0]).toMatchObject({
+      amount: 120,
+      exchangeRate: 25_000,
+      amountVnd: 3_000_000,
+    });
+  });
+
+  it('should say which currency each supplier keeps its deposit in', async () => {
+    const service = makeService(
+      [
+        entry({
+          id: 1,
+          provider: 'airalo',
+          amountVnd: 52_000_000,
+          currency: 'USD',
+        }),
+        entry({ id: 2, provider: 'esimaccess', amountVnd: 1_000_000 }),
+      ],
+      [],
+    );
+
+    const rows = await service.getSummary();
+
+    expect(rows.map((r) => [r.provider, r.currency])).toEqual([
+      ['airalo', 'USD'],
+      ['esimaccess', 'VND'],
+    ]);
+  });
+});
+
+describe('ProviderDepositsService dollar view (vande-0612 #023)', () => {
+  it('should keep dollars typed as typed and convert only VND figures', async () => {
+    const qb: Record<string, jest.Mock> = {};
+    const chain = () => () => qb;
+    for (const k of [
+      'innerJoin',
+      'where',
+      'andWhere',
+      'select',
+      'addSelect',
+      'groupBy',
+    ]) {
+      qb[k] = jest.fn(chain());
+    }
+    qb.getRawMany = jest
+      .fn()
+      .mockResolvedValue([{ provider: 'airalo', spent: '26000000' }]);
+    const service = new ProviderDepositsService(
+      {
+        find: jest.fn().mockResolvedValue([
+          entry({
+            provider: 'airalo',
+            currency: 'USD',
+            amount: '2000.50',
+            amountVnd: 52_013_000,
+            reportedBalance: '1650.00',
+            reportedBalanceVnd: 42_900_000,
+            exchangeRate: '26000.00',
+          }),
+        ]),
+      } as never,
+      { createQueryBuilder: () => qb } as never,
+      { getUsdToVndRate: jest.fn().mockResolvedValue(26_000) } as never,
+    );
+
+    const [row] = await service.getSummary();
+
+    expect(row.usd).toEqual({
+      deposited: 2000.5,
+      spent: 1000,
+      expected: 1000.5,
+      reported: 1650,
+      difference: 649.5,
+    });
+  });
+});
