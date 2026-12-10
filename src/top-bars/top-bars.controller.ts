@@ -9,7 +9,10 @@ import {
   UseGuards,
   Query,
   Headers,
+  Request,
 } from '@nestjs/common';
+import { OptionalJwtAuthGuard } from '../auth/guards/optional-jwt-auth.guard';
+import { allRoleIds } from '../roles/extra-roles';
 import { TopBarsService } from './top-bars.service';
 import { CreateTopBarDto } from './dto/create-top-bar.dto';
 import { UpdateTopBarDto } from './dto/update-top-bar.dto';
@@ -52,6 +55,8 @@ export class TopBarsController {
     return this.topBarsService.create(createTopBarDto);
   }
 
+  @ApiBearerAuth()
+  @UseGuards(OptionalJwtAuthGuard)
   @Get()
   @ApiHeader({
     name: 'x-custom-lang',
@@ -64,7 +69,12 @@ export class TopBarsController {
   async findAll(
     @Query() query: FindAllTopBarsDto,
     @Headers('x-custom-lang') lang?: string,
+    @Request() request?: { user?: Parameters<typeof allRoleIds>[0] },
   ): Promise<InfinityPaginationResponseDto<TopBar>> {
+    // The CMS lists every bar; the site only the ones switched on (vande-0612 #024).
+    const isAdmin = request?.user
+      ? allRoleIds(request.user).includes(RoleEnum.admin)
+      : false;
     const page = query?.page ?? 1;
     let limit = query?.limit ?? 10;
     // The CMS tables offer up to 200 rows a page (vande #043).
@@ -78,6 +88,7 @@ export class TopBarsController {
         limit,
       },
       lang,
+      activeOnly: !isAdmin,
     });
 
     return infinityPagination(data, { page, limit }, count);

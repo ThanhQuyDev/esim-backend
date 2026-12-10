@@ -14,6 +14,7 @@ export class TopBarMapper {
     domainEntity.language = raw.language;
 
     domainEntity.icon = raw.icon ?? null;
+    domainEntity.isActive = raw.isActive ?? true;
 
     domainEntity.id = raw.id;
     domainEntity.createdAt = raw.createdAt;
@@ -33,6 +34,7 @@ export class TopBarMapper {
     persistenceEntity.language = domainEntity.language;
 
     persistenceEntity.icon = domainEntity.icon ?? null;
+    persistenceEntity.isActive = domainEntity.isActive ?? true;
 
     if (domainEntity.id) {
       persistenceEntity.id = domainEntity.id;

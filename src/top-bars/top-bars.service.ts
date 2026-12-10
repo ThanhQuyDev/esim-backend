@@ -28,15 +28,19 @@ export class TopBarsService {
       language: createTopBarDto.language,
 
       icon: createTopBarDto.icon ?? null,
+
+      isActive: createTopBarDto.isActive ?? true,
     });
   }
 
   findAllWithPagination({
     paginationOptions,
     lang,
+    activeOnly,
   }: {
     paginationOptions: IPaginationOptions;
     lang?: string;
+    activeOnly?: boolean;
   }) {
     return this.topBarRepository.findAllWithPagination({
       paginationOptions: {
@@ -44,6 +48,7 @@ export class TopBarsService {
         limit: paginationOptions.limit,
       },
       lang,
+      activeOnly,
     });
   }
 
@@ -75,6 +80,8 @@ export class TopBarsService {
       language: updateTopBarDto.language,
 
       icon: updateTopBarDto.icon,
+
+      isActive: updateTopBarDto.isActive,
     });
   }
 

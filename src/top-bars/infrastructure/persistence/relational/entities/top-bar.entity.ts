@@ -42,6 +42,10 @@ export class TopBarEntity extends EntityRelationalHelper {
   })
   icon?: string | null;
 
+  /** Off = kept in the CMS but not shown on the site (vande-0612 #024). */
+  @Column({ type: Boolean, default: true })
+  isActive: boolean;
+
   @PrimaryGeneratedColumn('uuid')
   id: string;
 

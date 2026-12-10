@@ -32,6 +32,13 @@ export class TopBar {
   icon?: string | null;
 
   @ApiProperty({
+    type: Boolean,
+    description:
+      'Shown on the site. Off keeps the bar for later (vande-0612 #024).',
+  })
+  isActive: boolean;
+
+  @ApiProperty({
     type: String,
   })
   id: string;

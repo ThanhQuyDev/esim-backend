@@ -26,13 +26,19 @@ export class TopBarRelationalRepository implements TopBarRepository {
   async findAllWithPagination({
     paginationOptions,
     lang,
+    activeOnly,
   }: {
     paginationOptions: IPaginationOptions;
     lang?: string;
+    activeOnly?: boolean;
   }): Promise<[TopBar[], number]> {
     const where: Record<string, unknown> = {};
     if (lang) {
       where.language = lang;
+    }
+    // The site shows only bars switched on (vande-0612 #024).
+    if (activeOnly) {
+      where.isActive = true;
     }
 
     const [entities, count] = await this.topBarRepository.findAndCount({
@@ -74,7 +80,11 @@ export class TopBarRelationalRepository implements TopBarRepository {
       this.topBarRepository.create(
         TopBarMapper.toPersistence({
           ...TopBarMapper.toDomain(entity),
-          ...payload,
+          // A field left out keeps its value: switching a bar on or off sends
+          // only isActive, and must not blank its title (vande-0612 #024).
+          ...Object.fromEntries(
+            Object.entries(payload).filter(([, v]) => v !== undefined),
+          ),
         }),
       ),
     );
