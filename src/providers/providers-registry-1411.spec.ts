@@ -70,21 +70,30 @@ describe('Danh sách Nhà cung cấp (vande-1411 #024)', () => {
     });
   });
 
-  it('should add a domestic supplier under "<carrier>-noidia"', async () => {
+  // vande-0612 #017: the system name is kept as typed, domestic or travel —
+  // "vinaphone" is no longer turned into "vinaphone-noidia".
+  it('should add a supplier under the system name as typed', async () => {
     const { service, saved } = setup([]);
     const row = await service.create({
       displayName: 'Vietnamobile',
-      provider: 'vietnamobile',
+      provider: 'vnm-noidia',
       shortCode: 'vnm-nd',
     });
     expect(saved[0]).toMatchObject({
-      provider: 'vietnamobile-noidia',
+      provider: 'vnm-noidia',
       displayName: 'Vietnamobile',
       shortCode: 'VNM-ND',
       isManual: true,
       isEnabled: true,
     });
-    expect(row.provider).toBe('vietnamobile-noidia');
+    expect(row.provider).toBe('vnm-noidia');
+
+    const travel = await service.create({
+      displayName: 'Vinaphone',
+      provider: 'vinaphone',
+      shortCode: 'VNP',
+    });
+    expect(travel.provider).toBe('vinaphone');
   });
 
   it('should refuse a supplier that already exists', async () => {
@@ -92,7 +101,7 @@ describe('Danh sách Nhà cung cấp (vande-1411 #024)', () => {
     await expect(
       service.create({
         displayName: 'iTel',
-        provider: 'itel',
+        provider: 'itel-noidia',
         shortCode: 'IT',
       }),
     ).rejects.toBeInstanceOf(ConflictException);

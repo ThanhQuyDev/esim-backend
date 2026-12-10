@@ -1187,11 +1187,16 @@ export class PlansService implements OnApplicationBootstrap {
    */
   async findLocalPlansByCarrier(carrier: string): Promise<PlanGroups> {
     // The URL names the carrier ("itel"); its domestic plans belong to the
-    // supplier "itel-noidia" (vande #001). Either spelling is accepted.
-    const provider = domesticProviderOf(carrierOf(carrier));
+    // supplier "itel-noidia" (vande #001). Either spelling is accepted, and a
+    // supplier created by hand under any name ("vnm") is its own (vande-0612
+    // #017).
+    const bare = carrierOf(carrier);
+    const provider = domesticProviderOf(bare);
     const [all] = await this.plansRepository.findManyWithPagination({
       filterOptions: {
-        provider: [provider],
+        provider: Array.from(
+          new Set([provider, bare, carrier.trim().toLowerCase()]),
+        ),
         isDomesticEsim: true,
         isActive: true,
       },

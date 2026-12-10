@@ -1,4 +1,10 @@
-import { Injectable, BadRequestException, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  BadRequestException,
+  Logger,
+  Optional,
+} from '@nestjs/common';
+import { DataSource } from 'typeorm';
 import { Row, Workbook } from 'exceljs';
 import {
   DomesticOffer,
@@ -44,7 +50,22 @@ export class EsimsImportService {
     private readonly plansService: PlansService,
     private readonly planRepository: PlanRepository,
     private readonly destinationsService: DestinationsService,
+    // The supplier list ("Danh sách Nhà cung cấp"): an import only files
+    // plans under a supplier created there (vande-0612 #017).
+    @Optional() private readonly dataSource?: DataSource,
   ) {}
+
+  /**
+   * System names of the suppliers created in "Danh sách Nhà cung cấp". Null
+   * when there is no database to ask (unit tests): nothing is refused then.
+   */
+  private async registeredProviders(): Promise<Set<string> | null> {
+    if (!this.dataSource) return null;
+    const rows: { provider: string }[] = await this.dataSource.query(
+      `SELECT LOWER("provider") AS "provider" FROM "provider_sales_status"`,
+    );
+    return new Set(rows.map((r) => r.provider));
+  }
 
   /**
    * Nhập eSIM nội địa hoặc eSIM du lịch của nhà mạng trong nước từ file Excel.
@@ -125,6 +146,13 @@ export class EsimsImportService {
       const c = col(name, legacyIndex);
       return c ? row.getCell(c).value : null;
     };
+
+    // "Provider" (after "eSIM Type") names the supplier each row belongs to,
+    // by its system name in "Danh sách Nhà cung cấp" (vande-0612 #017). The
+    // supplier is never made up from the file any more: one it does not know
+    // is an error on that row, and nothing is created for it.
+    const hasProviderColumn = headerMap.has('provider');
+    const registered = await this.registeredProviders();
 
     const result: EsimImportResult = {
       total: 0,
@@ -226,8 +254,12 @@ export class EsimsImportService {
         );
         // A domestic plan belongs to "<carrier> nội địa", a supplier of its
         // own, so Viettel's domestic and travel plans filter apart.
-        const rowProvider =
-          rowCarrier && rowKind === 'domestic'
+        const fileProvider = hasProviderColumn
+          ? (this.cellStr(cellAt(row, 'provider')) ?? '').trim().toLowerCase()
+          : '';
+        const rowProvider = hasProviderColumn
+          ? fileProvider
+          : rowCarrier && rowKind === 'domestic'
             ? domesticProviderOf(rowCarrier)
             : rowCarrier;
         if (!rowProvider) {
@@ -235,7 +267,16 @@ export class EsimsImportService {
           result.errors.push({
             row: rowNum,
             iccid,
-            error: 'Carrier is empty',
+            error: hasProviderColumn ? 'Provider is empty' : 'Carrier is empty',
+          });
+          continue;
+        }
+        if (registered && !registered.has(rowProvider)) {
+          result.skipped++;
+          result.errors.push({
+            row: rowNum,
+            iccid,
+            error: `Nhà cung cấp "${rowProvider}" chưa có trong Danh sách Nhà cung cấp — hãy tạo trước rồi import lại`,
           });
           continue;
         }
@@ -301,7 +342,10 @@ export class EsimsImportService {
         const expiresAt = this.parseDate(expiredTimeRaw);
 
         // Keep the carrier's display name as typed ("Wintel"), not its slug.
-        const operatorName = chosenCarrier ?? carrier;
+        // With a Provider column the file's Carrier is the carrier's name.
+        const operatorName = hasProviderColumn
+          ? (carrier ?? dialogCarrier)
+          : (chosenCarrier ?? carrier);
         const speed = this.cellStr(cellAt(row, 'network', 10));
         const fupSpeed = this.cellStr(cellAt(row, 'throttled speed', 11));
         const apnValue = this.cellStr(cellAt(row, 'apn', 12));

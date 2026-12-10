@@ -14,18 +14,18 @@ import {
 import { DestinationRepository } from './infrastructure/persistence/destination.repository';
 import { Destination } from './domain/destination';
 import { IPaginationOptions } from '../utils/types/pagination-options';
-import { domesticProviderOf } from '../plans/domestic-provider';
 
 /**
- * A local destination's supplier as its plans carry it, "vietnamobile-noidia";
- * a travel one has none (vande-1411 #025).
+ * A local destination's supplier, by its system name in "Danh sách Nhà cung
+ * cấp" ("vnm-noidia") — as chosen, never re-spelled (vande-0612 #017); a
+ * travel one has none (vande-1411 #025).
  */
 export function localProviderOf(
   esimType: string | undefined,
   provider: string | null | undefined,
 ): string | null {
   if (esimType !== 'local' || !provider?.trim()) return null;
-  return domesticProviderOf(provider);
+  return provider.trim().toLowerCase();
 }
 
 @Injectable()

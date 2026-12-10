@@ -1053,8 +1053,12 @@ export class OverviewService {
     try {
       const rows: { provider: string }[] =
         await this.orderItemsRepository.manager.query(
+          // Plus every supplier created in "Danh sách Nhà cung cấp", with
+          // or without plans yet (vande-0612 #017).
           `SELECT DISTINCT provider FROM "plan"
-            WHERE provider IS NOT NULL AND provider <> '' AND "deletedAt" IS NULL`,
+            WHERE provider IS NOT NULL AND provider <> '' AND "deletedAt" IS NULL
+           UNION
+           SELECT LOWER(provider) FROM "provider_sales_status"`,
         );
       const known = OVERVIEW_PROVIDERS as readonly string[];
       const extra = rows

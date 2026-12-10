@@ -56,10 +56,11 @@ describe('Điểm đến eSIM Type Local (vande-1411 #025)', () => {
     return { s, findMany };
   }
 
-  it('should store a local destination under "<carrier>-noidia", a travel one under none', () => {
-    expect(localProviderOf('local', 'vietnamobile')).toBe(
-      'vietnamobile-noidia',
-    );
+  // vande-0612 #017: the supplier is stored as chosen from the registry,
+  // never re-spelled with "-noidia".
+  it('should store a local destination under the supplier chosen, a travel one under none', () => {
+    expect(localProviderOf('local', 'vnm')).toBe('vnm');
+    expect(localProviderOf('local', ' VNM-noidia ')).toBe('vnm-noidia');
     expect(localProviderOf('local', 'itel-noidia')).toBe('itel-noidia');
     expect(localProviderOf('travel', 'vietnamobile')).toBeNull();
     expect(localProviderOf('local', '  ')).toBeNull();

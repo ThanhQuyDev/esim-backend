@@ -15,7 +15,6 @@ import {
   SetProviderSalesStatusDto,
   UpdateProviderDto,
 } from './dto/provider-sales-status.dto';
-import { domesticProviderOf } from '../plans/domestic-provider';
 import { ProviderSalesStatusEntity } from './infrastructure/persistence/relational/entities/provider-sales-status.entity';
 
 const PROVIDER_SLUG = /^[a-z0-9][a-z0-9_-]{0,63}$/;
@@ -165,12 +164,13 @@ export class ProvidersService {
   }
 
   /**
-   * "+ Thêm nhà cung cấp" (vande-1411 #024): a domestic supplier whose eSIMs
-   * are imported by file. Its system name is "<carrier>-noidia", the provider
-   * a domestic import file gives its plans, so the file finds it.
+   * "+ Thêm nhà cung cấp" (vande-1411 #024): a supplier whose eSIMs are
+   * imported by file, domestic or travel. Its system name is kept exactly as
+   * typed — "vinaphone" stays "vinaphone" (vande-0612 #017); it is what the
+   * "Provider" column of an import file names.
    */
   async create(dto: CreateProviderDto): Promise<ProviderSalesStatusDto> {
-    const slug = this.normalizeProvider(domesticProviderOf(dto.provider));
+    const slug = this.normalizeProvider(dto.provider);
     const known = (await this.list()).some((item) => item.provider === slug);
     if (known) {
       throw new ConflictException(`Nhà cung cấp "${slug}" đã có`);

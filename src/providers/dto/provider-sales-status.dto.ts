@@ -74,9 +74,9 @@ export class ProviderSalesStatusDto {
 }
 
 /**
- * "+ Thêm nhà cung cấp" (vande-1411 #024). Only for a domestic supplier whose
- * eSIMs are imported by file: the system name becomes "<carrier>-noidia", the
- * provider a domestic import file gives its plans.
+ * "+ Thêm nhà cung cấp" (vande-1411 #024): a supplier whose eSIMs are imported
+ * by file, domestic or travel. The system name is kept as typed and is what
+ * the "Provider" column of the import file names (vande-0612 #017).
  */
 export class CreateProviderDto {
   @ApiProperty({ example: 'Vietnamobile' })
@@ -86,8 +86,9 @@ export class CreateProviderDto {
   displayName: string;
 
   @ApiProperty({
-    example: 'vietnamobile',
-    description: 'Carrier slug; stored as "<slug>-noidia"',
+    example: 'vnm-noidia',
+    description:
+      'System name, stored as typed; the "Provider" of the import file',
   })
   @IsString()
   @Matches(/^[a-z0-9][a-z0-9_-]{0,56}$/, {
