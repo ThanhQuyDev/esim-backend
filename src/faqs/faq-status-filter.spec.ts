@@ -73,13 +73,13 @@ describe('FAQ status filter (#050)', () => {
     expect(where.some((branch) => 'url' in branch)).toBe(false);
   });
 
-  it('should search the URL only when the text is a path', async () => {
+  it('should search the pages only when the text is a path (any of them, vande-0612 #040)', async () => {
     const where = (await whereFor({ search: '/home' })) as Record<
       string,
       unknown
     >[];
     expect(where).toHaveLength(1);
-    expect(Object.keys(where[0])).toEqual(['url']);
+    expect(Object.keys(where[0])).toEqual(['urls']);
   });
 
   it('should narrow by the page box on its own', async () => {
@@ -87,6 +87,6 @@ describe('FAQ status filter (#050)', () => {
       pageUrl: 'destination',
       isActive: true,
     })) as Record<string, unknown>;
-    expect(Object.keys(where).sort()).toEqual(['isActive', 'url']);
+    expect(Object.keys(where).sort()).toEqual(['isActive', 'urls']);
   });
 });

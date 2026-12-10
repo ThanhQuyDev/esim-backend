@@ -6,6 +6,7 @@ export class FaqMapper {
   static toDomain(raw: FaqEntity): Faq {
     const domainEntity = new Faq();
     domainEntity.url = raw.url;
+    domainEntity.urls = raw.urls ?? (raw.url ? [raw.url] : []);
     domainEntity.language = raw.language;
 
     domainEntity.isActive = raw.isActive;
@@ -26,6 +27,8 @@ export class FaqMapper {
   static toPersistence(domainEntity: Faq): FaqEntity {
     const persistenceEntity = new FaqEntity();
     persistenceEntity.url = domainEntity.url;
+    if (domainEntity.urls !== undefined)
+      persistenceEntity.urls = domainEntity.urls;
     persistenceEntity.language = domainEntity.language;
 
     persistenceEntity.isActive = domainEntity.isActive;

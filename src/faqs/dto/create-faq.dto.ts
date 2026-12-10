@@ -5,6 +5,7 @@ import {
   IsNumber,
   IsBoolean,
   IsOptional,
+  IsArray,
 } from 'class-validator';
 
 import {
@@ -20,6 +21,13 @@ export class CreateFaqDto {
   @IsOptional()
   @IsString()
   url?: string | null;
+
+  /** Several pages for one question (vande-0612 #040); wins over `url`. */
+  @ApiProperty({ required: false, type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  urls?: string[];
 
   @ApiProperty({
     required: true,

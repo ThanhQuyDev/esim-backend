@@ -1,3 +1,4 @@
+import { normalizeFaqUrls } from './faq-urls';
 import {
   // common
   Injectable,
@@ -20,10 +21,15 @@ export class FaqsService {
     // Do not remove comment below.
     // <creating-property />
 
+    const pages = normalizeFaqUrls(createFaqDto.urls, createFaqDto.url) ?? {
+      urls: [],
+      url: null,
+    };
     return this.faqRepository.create({
       // Do not remove comment below.
       // <creating-property-payload />
-      url: createFaqDto.url,
+      url: pages.url,
+      urls: pages.urls,
 
       language: createFaqDto.language,
 
@@ -69,10 +75,12 @@ export class FaqsService {
     // Do not remove comment below.
     // <updating-property />
 
+    // Pages change only when sent (vande-0612 #040).
+    const pages = normalizeFaqUrls(updateFaqDto.urls, updateFaqDto.url);
     return this.faqRepository.update(id, {
       // Do not remove comment below.
       // <updating-property-payload />
-      url: updateFaqDto.url,
+      ...(pages ?? {}),
 
       language: updateFaqDto.language,
 

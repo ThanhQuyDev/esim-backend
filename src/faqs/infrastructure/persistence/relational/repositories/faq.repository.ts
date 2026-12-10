@@ -1,7 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { createdAtInVnDays } from '../../../../../utils/created-range';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, In, ILike, FindOptionsWhere } from 'typeorm';
+import {
+  Repository,
+  In,
+  ILike,
+  FindOptionsWhere,
+  ArrayContains,
+  Raw,
+} from 'typeorm';
 import { FaqEntity } from '../entities/faq.entity';
 import { BlogEntity } from '../../../../../blogs/infrastructure/persistence/relational/entities/blog.entity';
 import { NullableType } from '../../../../../utils/types/nullable.type';
@@ -10,6 +17,15 @@ import { FaqRepository } from '../../faq.repository';
 import { FaqMapper } from '../mappers/faq.mapper';
 import { IPaginationOptions } from '../../../../../utils/types/pagination-options';
 import { FilterFaqDto } from '../../../../dto/find-all-faqs.dto';
+
+/** Any of a question's pages contains the text, case ignored (vande-0612 #040). */
+function anyUrlLike(text: string) {
+  return Raw(
+    (alias) =>
+      `EXISTS (SELECT 1 FROM unnest(${alias}) AS page(url) WHERE page.url ILIKE :faqUrlLike)`,
+    { faqUrlLike: `%${text}%` },
+  );
+}
 
 @Injectable()
 export class FaqRelationalRepository implements FaqRepository {
@@ -43,7 +59,7 @@ export class FaqRelationalRepository implements FaqRepository {
     }
     // The page box matches the URL alone (v3 #004).
     if (filterOptions?.pageUrl?.trim()) {
-      baseWhere.url = ILike(`%${filterOptions.pageUrl.trim()}%`);
+      baseWhere.urls = anyUrlLike(filterOptions.pageUrl.trim());
     }
     // Thời gian tạo Từ – Đến (vande #041).
     const created = createdAtInVnDays(
@@ -62,7 +78,7 @@ export class FaqRelationalRepository implements FaqRepository {
       // page box existed. Anything else searches the text: matching the url as
       // well made "destination" also return the home page FAQ (v3 #004).
       where = search.startsWith('/')
-        ? [{ ...baseWhere, url: term }]
+        ? [{ ...baseWhere, urls: anyUrlLike(search) }]
         : [
             { ...baseWhere, question: term },
             { ...baseWhere, answer: term },
@@ -146,8 +162,9 @@ export class FaqRelationalRepository implements FaqRepository {
     // No ancestor-path fallback: only FAQs attached to the exact slug match.
     if (options.url && (targetLimit == null || results.length < targetLimit)) {
       const urlFaqs = await this.faqRepository.find({
+        // Any of the question's pages (vande-0612 #040).
         where: {
-          url: options.url,
+          urls: ArrayContains([options.url]),
           isActive: true,
           ...(options.language ? { language: options.language } : {}),
         },

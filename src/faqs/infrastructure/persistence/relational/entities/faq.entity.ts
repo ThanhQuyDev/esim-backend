@@ -17,6 +17,10 @@ export class FaqEntity extends EntityRelationalHelper {
   })
   url?: string | null;
 
+  /** Every page the question shows on (vande-0612 #040); `url` is the first. */
+  @Column({ type: 'text', array: true, default: () => "'{}'" })
+  urls: string[];
+
   @Column({
     nullable: false,
     type: String,

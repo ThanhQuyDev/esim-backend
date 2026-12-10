@@ -7,6 +7,10 @@ export class Faq {
   })
   url?: string | null;
 
+  /** Every page the question shows on (vande-0612 #040); `url` is the first. */
+  @ApiProperty({ type: [String] })
+  urls: string[];
+
   @ApiProperty({
     type: () => String,
     nullable: false,
