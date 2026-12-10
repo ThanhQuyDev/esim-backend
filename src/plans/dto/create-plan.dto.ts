@@ -247,6 +247,12 @@ export class CreatePlanDto {
   @IsString()
   ipExport?: string | null;
 
+  /** "Infrastructure" of the import file, "VinaPhone" (vande-0612 #019). */
+  @ApiPropertyOptional({ example: 'VinaPhone', type: String, nullable: true })
+  @IsOptional()
+  @IsString()
+  infrastructure?: string | null;
+
   @ApiPropertyOptional({ example: 'internet', type: String })
   @IsOptional()
   @IsString()

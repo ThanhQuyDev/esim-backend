@@ -350,6 +350,8 @@ export class EsimsImportService {
         const fupSpeed = this.cellStr(cellAt(row, 'throttled speed', 11));
         const apnValue = this.cellStr(cellAt(row, 'apn', 12));
         const ipExport = this.cellStr(cellAt(row, 'ip'));
+        // "Infrastructure", after "Network" (vande-0612 #019): "VinaPhone".
+        const infrastructure = this.cellStr(cellAt(row, 'infrastructure'));
         const topUpRaw = this.cellStr(cellAt(row, 'topup', 13));
         const topUp = this.parseVietnameseBoolean(topUpRaw);
         const isKycRaw = this.cellStr(cellAt(row, 'ekyc', 14));
@@ -491,6 +493,12 @@ export class EsimsImportService {
               if (ipExport && existingPlan.ipExport !== ipExport) {
                 planPatch.ipExport = ipExport;
               }
+              if (
+                infrastructure &&
+                existingPlan.infrastructure !== infrastructure
+              ) {
+                planPatch.infrastructure = infrastructure;
+              }
               // The file describes the plan, so a re-upload refreshes what it
               // says. Only the prices and perks were refreshed before: an iTel
               // plan first imported with a Viettel row kept the name "Viettel
@@ -595,6 +603,7 @@ export class EsimsImportService {
                 sms,
                 call,
                 ipExport: ipExport ?? undefined,
+                infrastructure: infrastructure ?? undefined,
                 domesticOffer: domesticOffer ?? null,
                 isActive: true,
                 isLocalInventory: true,

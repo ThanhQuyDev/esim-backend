@@ -153,6 +153,8 @@ export const PUBLIC_PLAN_KEYS = new Set([
   'hotSpot',
   'hotSpotAllow',
   'operatorName',
+  // "iTEL 4G/5G – Hạ tầng VinaPhone" (vande-0612 #019).
+  'infrastructure',
   'validityStart',
   'dailyResetPolicy',
   'dailyResetUtcOffset',

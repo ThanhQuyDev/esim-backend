@@ -191,6 +191,10 @@ export class PlanEntity extends EntityRelationalHelper {
   @Column({ type: String, nullable: true })
   ipExport: string | null;
 
+  /** The network a Vietnamese carrier rides on, "VinaPhone" (vande-0612 #019). */
+  @Column({ type: String, length: 120, nullable: true })
+  infrastructure: string | null;
+
   @Column({ type: Boolean, default: false })
   isKyc: boolean;
 

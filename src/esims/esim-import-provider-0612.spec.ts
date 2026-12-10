@@ -21,6 +21,7 @@ const TRAVEL_HEADERS = [
   'Expried Time',
   'Carrier',
   'Network',
+  'Infrastructure',
   'Roaming',
   'IP',
   'Throttled Speed',
@@ -64,6 +65,7 @@ const VIETTEL_ROW: Row = {
   'Expried Time': '25/12/2026',
   Carrier: 'Viettel',
   Network: '5G',
+  Infrastructure: 'Viettel',
   Roaming: 'Không',
   IP: 'VN',
   'Throttled Speed': 'Terminate',
@@ -247,5 +249,32 @@ describe('Import by the Provider column (vande-0612 #017)', () => {
 
     expect(planCreates).toHaveLength(0);
     expect(res.errors[0].error).toContain('vietnamobile');
+  });
+
+  // vande-0612 #019: "Infrastructure" (after "Network") is kept on the plan,
+  // as written, for "Nhà mạng hỗ trợ": "iTEL 4G/5G – Hạ tầng VinaPhone".
+  it('should keep the Infrastructure column on the plan, as written', async () => {
+    const { service, planCreates } = makeService({
+      registered: ['itel-noidia'],
+    });
+
+    await service.importFromExcel(
+      await buildTravelFile([
+        {
+          ...VIETTEL_ROW,
+          'eSIM Type': 'Local',
+          Provider: 'itel-noidia',
+          Carrier: 'iTEL',
+          Network: '4G/5G',
+          Infrastructure: 'VinaPhone',
+        },
+      ]),
+    );
+
+    expect(planCreates[0]).toMatchObject({
+      operatorName: 'iTEL',
+      speed: '4G/5G',
+      infrastructure: 'VinaPhone',
+    });
   });
 });

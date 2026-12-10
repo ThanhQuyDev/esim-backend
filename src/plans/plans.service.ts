@@ -376,6 +376,17 @@ export class PlansService implements OnApplicationBootstrap {
         )
       : null;
 
+    // The file's "Sell Price" is the carrier's retail price, struck through on
+    // the storefront (vande-0612 #019). It was replaced by our own sale price
+    // when the plan was created, so a new plan showed no saving until the file
+    // was imported a second time (a re-upload already kept it).
+    const localListVnd =
+      localRetailVnd !== null
+        ? Number(createPlanDto.retailPrice) > 0
+          ? Number(createPlanDto.retailPrice)
+          : localRetailVnd
+        : null;
+
     // Both currencies, computed here rather than left to the hourly pass (#009).
     // A Viettel plan used to be stored with `usdPrice = 0` until that pass ran,
     // and `getPlanUsdPrice` then recorded 0 as the order total.
@@ -384,7 +395,7 @@ export class PlansService implements OnApplicationBootstrap {
       isLocalInventory,
       costPrice: createPlanDto.costPrice,
       price: localRetailVnd ?? createPlanDto.price,
-      retailPrice: localRetailVnd ?? createPlanDto.retailPrice,
+      retailPrice: localListVnd ?? createPlanDto.retailPrice,
     });
 
     const created = await this.plansRepository.create({
@@ -399,7 +410,7 @@ export class PlansService implements OnApplicationBootstrap {
       dataMb: createPlanDto.dataMb,
       costPrice: createPlanDto.costPrice,
       price: localRetailVnd ?? createPlanDto.price,
-      retailPrice: localRetailVnd ?? createPlanDto.retailPrice,
+      retailPrice: localListVnd ?? createPlanDto.retailPrice,
       currency: createPlanDto.currency,
       type: createPlanDto.type ?? 'data-in-total',
       topUp: createPlanDto.topUp ?? false,
@@ -419,6 +430,7 @@ export class PlansService implements OnApplicationBootstrap {
       vndRetailPrice: money.retailPrice.vnd,
       isNonHkIp: createPlanDto.isNonHkIp ?? false,
       ipExport: createPlanDto.ipExport ?? null,
+      infrastructure: createPlanDto.infrastructure ?? null,
       activationValidUntil: createPlanDto.activationValidUntil ?? null,
       isKyc: createPlanDto.isKyc ?? false,
       isLocalInventory,
@@ -741,6 +753,7 @@ export class PlansService implements OnApplicationBootstrap {
       // every create field is forwarded here.
       isNonHkIp: updatePlanDto.isNonHkIp,
       ipExport: updatePlanDto.ipExport,
+      infrastructure: updatePlanDto.infrastructure,
       activationValidUntil: updatePlanDto.activationValidUntil,
       activationValidityDays: updatePlanDto.activationValidityDays,
       supplierActiveType: updatePlanDto.supplierActiveType,

@@ -64,6 +64,7 @@ export class PlanMapper {
     domainEntity.vndRetailPrice = Number(raw.vndRetailPrice ?? 0);
     domainEntity.isNonHkIp = !!raw.isNonHkIp;
     domainEntity.ipExport = raw.ipExport ?? null;
+    domainEntity.infrastructure = raw.infrastructure ?? null;
     domainEntity.activationValidUntil = raw.activationValidUntil ?? null;
     domainEntity.isKyc = raw.isKyc;
     domainEntity.isLocalInventory = raw.isLocalInventory;
@@ -158,6 +159,9 @@ export class PlanMapper {
     if (domainEntity.activationValidUntil !== undefined) {
       persistenceEntity.activationValidUntil =
         domainEntity.activationValidUntil;
+    }
+    if (domainEntity.infrastructure !== undefined) {
+      persistenceEntity.infrastructure = domainEntity.infrastructure;
     }
     if (domainEntity.ipExport !== undefined) {
       persistenceEntity.ipExport = domainEntity.ipExport;

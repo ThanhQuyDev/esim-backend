@@ -201,6 +201,14 @@ export class Plan {
   @ApiPropertyOptional({ type: String, example: 'SG', nullable: true })
   ipExport?: string | null;
 
+  /**
+   * The network a Vietnamese carrier rides on, from the import file's
+   * "Infrastructure" column: "VinaPhone" → "iTEL 4G/5G – Hạ tầng VinaPhone"
+   * (vande-0612 #019).
+   */
+  @ApiPropertyOptional({ type: String, example: 'VinaPhone', nullable: true })
+  infrastructure?: string | null;
+
   @ApiProperty({ type: Boolean, example: false })
   isKyc: boolean;
 
