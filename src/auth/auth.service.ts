@@ -587,37 +587,20 @@ export class AuthService {
       }
     }
 
-    if (userDto.email && userDto.email !== currentUser.email) {
-      const userByEmail = await this.usersService.findByEmail(userDto.email);
-
-      if (userByEmail && userByEmail.id !== currentUser.id) {
-        throw new UnprocessableEntityException({
-          status: HttpStatus.UNPROCESSABLE_ENTITY,
-          errors: {
-            email: 'emailExists',
-          },
-        });
-      }
-
-      const hash = await this.jwtService.signAsync(
-        {
-          confirmEmailUserId: currentUser.id,
-          newEmail: userDto.email,
-        },
-        {
-          secret: this.configService.getOrThrow('auth.confirmEmailSecret', {
-            infer: true,
-          }),
-          expiresIn: this.configService.getOrThrow('auth.confirmEmailExpires', {
-            infer: true,
-          }),
-        },
-      );
-
-      await this.mailService.confirmNewEmail({
-        to: userDto.email,
-        data: {
-          hash,
+    // The sign-in address only changes through /auth/me/email/change: a code
+    // to the CURRENT address first, then one to the new address
+    // (vande-0612 #047, #023). Here it used to mail a link to the new address
+    // alone, so whoever held a session could move the account without the
+    // owner's mailbox ever being asked.
+    if (
+      userDto.email &&
+      userDto.email.trim().toLowerCase() !==
+        (currentUser.email ?? '').trim().toLowerCase()
+    ) {
+      throw new UnprocessableEntityException({
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        errors: {
+          email: 'useEmailChangeWithOtp',
         },
       });
     }
