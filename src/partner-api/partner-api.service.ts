@@ -11,16 +11,23 @@ import { esimLifecycleSql } from '../esims/esim-lifecycle';
 import { EsimsService } from '../esims/esims.service';
 import { PartnerPurchaseService } from '../partner-purchase/partner-purchase.service';
 import { PartnerWalletTransactionTypeEnum } from '../partners/partners.enum';
-import { PartnersService } from '../partners/partners.service';
+import {
+  OPEN_ESIM_REPORT_SQL,
+  PartnersService,
+  esimAllowanceTotal,
+} from '../partners/partners.service';
+import { partnerSuggestedRetailVnd } from '../partners/partner-purchase';
 import { planNameWithDaysSql } from '../plans/standard-plan-name';
 import { PartnerApiError } from './partner-api-error';
 import { PartnerApiEventsService } from './partner-api-events.service';
 import {
   apiPlan,
   decodeCursor,
+  ESIM_PLAN_COLUMNS,
+  ESIM_PLAN_JOINS,
   encodeCursor,
+  esimPlanView,
   installLinks,
-  isUnlimitedType,
   lpaOf,
   pageLimit,
   standardPlanNames,
@@ -57,6 +64,11 @@ export class PartnerApiService {
     private readonly events: PartnerApiEventsService,
     private readonly config: ConfigService<AllConfigType>,
   ) {}
+
+  /** The storefront, where the flags are served. */
+  private siteUrl(): string {
+    return this.config.get('app.frontendDomain', { infer: true }) ?? '';
+  }
 
   // ---------------------------------------------------------------- account
 
@@ -163,7 +175,7 @@ export class PartnerApiService {
       },
     );
     return {
-      data: result.plans.map(apiPlan),
+      data: result.plans.map((p) => apiPlan(p, this.siteUrl())),
       pagination: {
         page,
         limit,
@@ -197,7 +209,12 @@ export class PartnerApiService {
         'plan_not_found',
         'Không tìm thấy gói này hoặc gói đã ngừng bán.',
       );
-    return apiPlan(plan);
+    // A day pass's price for every day count, as the product page's day
+    // picker shows it: one call instead of 365 quotes.
+    const dayPassPrices = plan.isAbleMultidate
+      ? await this.partnersService.dayPassPrices(caller.partnerId, plan.id)
+      : null;
+    return { ...apiPlan(plan, this.siteUrl()), dayPassPrices };
   }
 
   async quote(caller: PartnerApiCaller, items: OrderInput['items']) {
@@ -450,35 +467,113 @@ export class PartnerApiService {
       );
     }
     const order = this.orderView(row);
-    if (order.type === 'topup') return { ...order, items: [], esims: [] };
+    const orderId = Number(row.id);
+    // Money that went back to the wallet, each refund with its reason, as
+    // the portal's "Hoàn tiền" block lists them.
+    const refunds = (
+      (await this.dataSource.query(
+        `SELECT t."amountVnd", t.reason, t."createdAt"
+           FROM partner_wallet_transaction t
+          WHERE t."orderId" = $1 AND t.type = '${REVERSAL}'
+          ORDER BY t."createdAt"`,
+        [orderId],
+      )) as Record<string, any>[]
+    ).map((t) => ({
+      amountVnd: Number(t.amountVnd ?? 0),
+      reason: (t.reason as string) ?? null,
+      at: t.createdAt,
+    }));
+    if (order.type === 'topup') {
+      return {
+        ...order,
+        suggestedRetailTotalVnd: 0,
+        refunds,
+        provisioning: null,
+        items: [],
+        esims: [],
+      };
+    }
 
-    const items = await this.dataSource.query(
+    const items: Record<string, any>[] = await this.dataSource.query(
       `SELECT oi.id, oi."planId", oi.quantity, oi."vndPrice", oi."periodNum",
-              p.slug AS "planCode", ${planNameWithDaysSql()} AS "planName",
+              ${planNameWithDaysSql()} AS "lineName",
+              ${ESIM_PLAN_COLUMNS},
               (SELECT count(*)::int FROM esim e WHERE e."orderItemId" = oi.id AND e."deletedAt" IS NULL) AS "esimCount"
          FROM order_item oi
          LEFT JOIN plan p ON p.id = oi."planId"
+         ${ESIM_PLAN_JOINS}
         WHERE oi."orderId" = $1
         ORDER BY oi.id`,
-      [row.id],
+      [orderId],
+    );
+    const short = new Map(
+      (await this.partnersService.purchaseRetryLines(orderId)).map((l) => [
+        l.itemId,
+        l,
+      ]),
+    );
+    // eSIMs of a large order handed over a few at a time, not asked for yet.
+    const [paced] = await this.dataSource.query(
+      `SELECT count(*)::int AS remaining,
+              max(oi."provisionNotBefore") AS "endsAt"
+         FROM order_item oi
+        WHERE oi."orderId" = $1
+          AND oi."provisionNotBefore" IS NOT NULL
+          AND oi."provisionAttempts" = 0
+          AND oi."orderRequestId" IS NULL
+          AND oi.status = 'pending'
+          AND NOT EXISTS (SELECT 1 FROM esim e WHERE e."orderItemId" = oi.id)`,
+      [orderId],
     );
     const esims = await this.esimRows(`oi."orderId" = $2`, [
       caller.userId,
-      row.id,
+      orderId,
     ]);
-    return {
-      ...order,
-      items: items.map((i: Record<string, any>) => ({
+    const lines = items.map((i) => {
+      const unit = Number(i.vndPrice ?? 0);
+      const quantity = Number(i.quantity);
+      const s = short.get(Number(i.id));
+      return {
         itemId: Number(i.id),
         planId: Number(i.planId),
         planCode: i.planCode ?? null,
-        planName: i.planName ?? null,
+        planName: i.lineName ?? null,
         days: i.periodNum == null ? null : Number(i.periodNum),
-        quantity: Number(i.quantity),
-        unitPriceVnd: Number(i.vndPrice ?? 0),
-        totalVnd: Number(i.vndPrice ?? 0) * Number(i.quantity),
+        quantity,
+        unitPriceVnd: unit,
+        totalVnd: unit * quantity,
+        suggestedRetailUnitVnd: partnerSuggestedRetailVnd(unit),
+        suggestedRetailTotalVnd: partnerSuggestedRetailVnd(unit) * quantity,
         esimCount: Number(i.esimCount),
-      })),
+        plan: esimPlanView(i),
+        /** Null once every eSIM of the line is out. */
+        provisioning: s
+          ? {
+              missingEsims: s.missing,
+              supplierAccepted: s.accepted,
+              canRetry: s.canRetry,
+              attempts: s.attempts,
+              lastAttemptAt: s.lastAttemptAt,
+              nextRetryAt: s.nextRetryAt,
+              settled: s.settled,
+            }
+          : null,
+      };
+    });
+    return {
+      ...order,
+      suggestedRetailTotalVnd: lines.reduce(
+        (sum, l) => sum + l.suggestedRetailTotalVnd,
+        0,
+      ),
+      refunds,
+      provisioning: Number(paced?.remaining)
+        ? {
+            pacedRemaining: Number(paced.remaining),
+            pacedEndsAt: new Date(paced.endsAt).toISOString(),
+          }
+        : null,
+      items: lines,
       esims: esims.map((e) => this.esimView(e)),
     };
   }
@@ -544,15 +639,23 @@ export class PartnerApiService {
       `SELECT e.id, e.iccid, ${esimLifecycleSql('e')} AS status, e."smdpAddress",
               e."activationCode", e.lpa, e."directAppleInstallationUrl",
               e."qrAccessToken", e."apnValue", e."dataUsed", e."dataTotal",
-              e."activatedAt", e."expiresAt", e."createdAt",
-              o."orderNumber", a."externalRef", oi."planId", oi."periodNum",
-              p.name AS "planName", p."standardName", p.type AS "planType",
-              p."dataMb", p."durationDays", COALESCE(p."topUp", false) AS "topUp"
+              e."activatedAt", e."expiresAt", e."createdAt", e."updatedAt",
+              e."isRoaming", e."phoneNumber", e.eid, e."deviceModel",
+              o."orderNumber", o."deliveryEmail", a."externalRef",
+              oi."planId", oi."periodNum", COALESCE(oi."vndPrice", 0) AS "agentVnd",
+              ${ESIM_PLAN_COLUMNS},
+              ${OPEN_ESIM_REPORT_SQL} AS "openReport",
+              (SELECT array_agg(t."topupDataText") FROM "order" t
+                WHERE t."orderType" = 'TOPUP' AND t."targetIccid" = e.iccid
+                  AND t.status = 'completed' AND t."deletedAt" IS NULL
+                  AND COALESCE(t."topupIsUnlimited", false) = false)
+                AS "topupData"
          FROM esim e
          JOIN order_item oi ON oi.id = e."orderItemId"
          JOIN "order" o ON o.id = oi."orderId"
          LEFT JOIN partner_api_order a ON a."orderId" = o.id
          LEFT JOIN plan p ON p.id = oi."planId"
+         ${ESIM_PLAN_JOINS}
         WHERE o."userId" = $1 AND o."deletedAt" IS NULL AND e."deletedAt" IS NULL
           AND o."paymentMethod" = 'partner_wallet'
           AND ${where}
@@ -564,23 +667,18 @@ export class PartnerApiService {
   private esimView(e: Record<string, any>) {
     const lpa = lpaOf(e.smdpAddress, e.activationCode, e.lpa);
     const backend = this.config.get('app.backendDomain', { infer: true }) ?? '';
+    const num = (v: unknown) => (v == null ? null : Number(v));
+    const agentVnd = Number(e.agentVnd ?? 0);
     return {
       iccid: e.iccid as string,
       status: e.status as string,
       orderNumber: e.orderNumber as string,
       externalRef: e.externalRef ?? null,
-      plan: {
-        id: e.planId == null ? null : Number(e.planId),
-        name: e.standardName || e.planName || null,
-        dataMb: e.dataMb == null ? null : Number(e.dataMb),
-        isUnlimited: isUnlimitedType(e.planType),
-        durationDays:
-          e.periodNum != null
-            ? Number(e.periodNum)
-            : e.durationDays == null
-              ? null
-              : Number(e.durationDays),
-        supportsTopup: Boolean(e.topUp),
+      recipientEmail: (e.deliveryEmail as string) ?? null,
+      plan: esimPlanView(e),
+      price: {
+        agentVnd,
+        suggestedRetailVnd: partnerSuggestedRetailVnd(agentVnd),
       },
       install: {
         smdpAddress: e.smdpAddress ?? null,
@@ -594,9 +692,19 @@ export class PartnerApiService {
         apn: e.apnValue ?? null,
       },
       usage: {
-        usedMb: e.dataUsed == null ? null : Number(e.dataUsed),
-        totalMb: e.dataTotal == null ? null : Number(e.dataTotal),
+        usedMb: num(e.dataUsed),
+        // The plan plus its completed top-ups, as the portal shows it.
+        totalMb: esimAllowanceTotal(e),
+        updatedAt: e.updatedAt ?? null,
       },
+      device: {
+        eid: (e.eid as string) ?? null,
+        model: (e.deviceModel as string) ?? null,
+      },
+      phoneNumber: (e.phoneNumber as string) ?? null,
+      roaming: e.isRoaming == null ? null : Boolean(e.isRoaming),
+      /** A fault or refund report still open on this eSIM. */
+      openReport: (e.openReport as 'fault' | 'refund' | null) ?? null,
       createdAt: e.createdAt,
       activatedAt: e.activatedAt ?? null,
       expiresAt: e.expiresAt ?? null,
@@ -638,16 +746,28 @@ export class PartnerApiService {
         'esim_not_found',
         `Không tìm thấy eSIM ${iccid} trong tài khoản.`,
       );
-    const topups = await this.dataSource.query(
-      `SELECT o."orderNumber" FROM "order" o
-        WHERE o."orderType" = 'TOPUP' AND o."targetIccid" = $1
-          AND o."userId" = $2 AND o."deletedAt" IS NULL
-        ORDER BY o.id DESC`,
-      [iccid, caller.userId],
+    // Only the partner's own topups: one the end customer paid for on the
+    // storefront has a price the partner never saw (as on the portal).
+    const topups: Record<string, any>[] = await this.dataSource.query(
+      `${this.orderSql(`x."orderType" = 'TOPUP' AND x."targetIccid" = $2`)}
+        ORDER BY x.id DESC`,
+      [caller.userId, iccid],
     );
+    const views = topups.map((t) => this.orderView(t));
     return {
       ...this.esimView(row),
-      topupOrders: topups.map((t: { orderNumber: string }) => t.orderNumber),
+      topupOrders: views.map((t) => t.orderNumber),
+      topups: views.map((t) => ({
+        orderNumber: t.orderNumber,
+        status: t.status,
+        packageName: t.topup?.packageName ?? null,
+        dataText: t.topup?.dataText ?? null,
+        durationDays: t.topup?.durationDays ?? null,
+        isUnlimited: t.topup?.isUnlimited ?? false,
+        totalVnd: t.totalVnd,
+        refundedVnd: t.refundedVnd,
+        createdAt: t.createdAt,
+      })),
     };
   }
 

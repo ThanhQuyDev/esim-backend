@@ -72,8 +72,8 @@ describe('Partner price list columns (doitac-3010 #026)', () => {
       name: 'Châu Á',
       avatarUrl: null,
       countries: [
-        { name: 'Nhật Bản', flagUrl: '/jp.png' },
-        { name: 'Korea', flagUrl: null },
+        { name: 'Nhật Bản', flagUrl: '/jp.png', countryCode: null },
+        { name: 'Korea', flagUrl: null, countryCode: null },
       ],
     });
   });

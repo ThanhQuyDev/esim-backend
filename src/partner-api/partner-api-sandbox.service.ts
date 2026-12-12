@@ -5,9 +5,13 @@ import { DataSource } from 'typeorm';
 import { PartnersService } from '../partners/partners.service';
 import { PartnerApiError } from './partner-api-error';
 import { PartnerApiEventsService } from './partner-api-events.service';
+import { partnerSuggestedRetailVnd } from '../partners/partner-purchase';
 import {
+  ESIM_PLAN_COLUMNS,
+  ESIM_PLAN_JOINS,
   decodeCursor,
   encodeCursor,
+  esimPlanView,
   installLinks,
   isUnlimitedType,
   lpaOf,
@@ -212,7 +216,11 @@ export class PartnerApiSandboxService {
         itemId: i + 1,
         planId: l.planId,
         planCode: p?.slug ?? null,
-        planName: l.planName,
+        // "… - 1 day" bought for 3 days reads "… - 3 days", as live orders do.
+        planName:
+          l.days && l.days > 1 && l.planName
+            ? l.planName.replace(/ - 1 day$/, ` - ${l.days} days`)
+            : l.planName,
         days: l.days,
         quantity: l.quantity,
         unitPriceVnd: l.unitPriceVnd,
@@ -498,11 +506,45 @@ export class PartnerApiSandboxService {
       row.id,
     ]);
     const order = this.orderView(row, esims.length);
-    if (order.type === 'topup') return { ...order, items: [], esims: [] };
+    // A cancelled sandbox order gives everything back at once.
+    const refunds =
+      order.refundedVnd > 0
+        ? [
+            {
+              amountVnd: order.refundedVnd,
+              reason: '[Sandbox] Huỷ đơn',
+              at: order.updatedAt,
+            },
+          ]
+        : [];
+    if (order.type === 'topup') {
+      return {
+        ...order,
+        suggestedRetailTotalVnd: 0,
+        refunds,
+        provisioning: null,
+        items: [],
+        esims: [],
+      };
+    }
     const items: SandboxItem[] = row.items ?? [];
-    return {
-      ...order,
-      items: items.map((i) => ({
+    const plans: Record<string, any>[] = items.length
+      ? await this.dataSource.query(
+          `SELECT p.id AS "planId", ${ESIM_PLAN_COLUMNS}
+             FROM plan p
+             ${ESIM_PLAN_JOINS}
+            WHERE p.id = ANY($1::int[])`,
+          [items.map((i) => i.planId)],
+        )
+      : [];
+    const planById = new Map(plans.map((p) => [Number(p.planId), p]));
+    const lines = items.map((i) => {
+      const issued = esims.filter(
+        (e) => Number(e.lineIndex) === i.itemId,
+      ).length;
+      const missing =
+        order.status === 'cancelled' ? 0 : Math.max(0, i.quantity - issued);
+      return {
         itemId: i.itemId,
         planId: i.planId,
         planCode: i.planCode,
@@ -511,8 +553,37 @@ export class PartnerApiSandboxService {
         quantity: i.quantity,
         unitPriceVnd: i.unitPriceVnd,
         totalVnd: i.totalVnd,
-        esimCount: esims.filter((e) => Number(e.lineIndex) === i.itemId).length,
-      })),
+        suggestedRetailUnitVnd: partnerSuggestedRetailVnd(i.unitPriceVnd),
+        suggestedRetailTotalVnd:
+          partnerSuggestedRetailVnd(i.unitPriceVnd) * i.quantity,
+        esimCount: issued,
+        plan: esimPlanView({
+          ...(planById.get(i.planId) ?? {}),
+          planId: i.planId,
+          periodNum: i.days,
+        }),
+        provisioning: missing
+          ? {
+              missingEsims: missing,
+              supplierAccepted: order.status === 'processing',
+              canRetry: order.status === 'failed',
+              attempts: 1,
+              lastAttemptAt: order.createdAt,
+              nextRetryAt: null,
+              settled: false,
+            }
+          : null,
+      };
+    });
+    return {
+      ...order,
+      suggestedRetailTotalVnd: lines.reduce(
+        (sum, l) => sum + l.suggestedRetailTotalVnd,
+        0,
+      ),
+      refunds,
+      provisioning: null,
+      items: lines,
       esims: esims.map((e) => this.esimView(e)),
     };
   }
@@ -586,9 +657,12 @@ export class PartnerApiSandboxService {
     tail = 'ORDER BY e.id DESC',
   ) {
     return this.dataSource.query(
-      `SELECT e.*, o."orderNumber", o."externalRef", o.items
+      `SELECT e.*, o."orderNumber", o."externalRef", o."recipientEmail", o.items,
+              ${ESIM_PLAN_COLUMNS}
          FROM partner_api_sandbox_esim e
          JOIN partner_api_sandbox_order o ON o.id = e."sandboxOrderId"
+         LEFT JOIN plan p ON p.id = e."planId"
+         ${ESIM_PLAN_JOINS}
         WHERE e."partnerId" = $1 AND ${where}
         ${tail}`,
       params,
@@ -601,18 +675,29 @@ export class PartnerApiSandboxService {
     );
     const lpa = lpaOf(e.smdpAddress, e.activationCode);
     const active = e.status === 'active';
+    const plan = esimPlanView({
+      ...e,
+      planId: e.planId,
+      periodNum: item?.days ?? null,
+    });
+    const agentVnd = Number(item?.unitPriceVnd ?? 0);
     return {
       iccid: e.iccid as string,
       status: e.status as string,
       orderNumber: e.orderNumber as string,
       externalRef: e.externalRef ?? null,
+      recipientEmail: (e.recipientEmail as string) ?? null,
       plan: {
-        id: Number(e.planId),
-        name: item?.planName ?? null,
-        dataMb: item?.dataMb ?? null,
-        isUnlimited: isUnlimitedType(item?.planType),
-        durationDays: item?.durationDays ?? null,
-        supportsTopup: item?.supportsTopup ?? false,
+        ...plan,
+        name: item?.planName ?? plan.name,
+        dataMb: item?.dataMb ?? plan.dataMb,
+        isUnlimited: isUnlimitedType(item?.planType ?? plan.planType),
+        durationDays: item?.durationDays ?? plan.durationDays,
+        supportsTopup: item?.supportsTopup ?? plan.supportsTopup,
+      },
+      price: {
+        agentVnd,
+        suggestedRetailVnd: partnerSuggestedRetailVnd(agentVnd),
       },
       install: {
         smdpAddress: e.smdpAddress,
@@ -622,7 +707,15 @@ export class PartnerApiSandboxService {
         ...installLinks(lpa),
         apn: null,
       },
-      usage: { usedMb: active ? 0 : null, totalMb: item?.dataMb ?? null },
+      usage: {
+        usedMb: active ? 0 : null,
+        totalMb: item?.dataMb ?? null,
+        updatedAt: e.updatedAt ?? e.createdAt,
+      },
+      device: { eid: null, model: null },
+      phoneNumber: null,
+      roaming: null,
+      openReport: null,
       createdAt: e.createdAt,
       activatedAt: active ? (e.updatedAt ?? e.createdAt) : null,
       expiresAt: null,
@@ -672,14 +765,26 @@ export class PartnerApiSandboxService {
         `Không tìm thấy eSIM ${iccid} trong tài khoản.`,
       );
     }
-    const topups = await this.dataSource.query(
-      `SELECT "orderNumber" FROM partner_api_sandbox_order
+    const topups: Record<string, any>[] = await this.dataSource.query(
+      `SELECT * FROM partner_api_sandbox_order
         WHERE "partnerId" = $1 AND "orderType" = 'TOPUP' AND "targetIccid" = $2 ORDER BY id DESC`,
       [caller.partnerId, iccid],
     );
+    const views = topups.map((t) => this.orderView(t, 0));
     return {
       ...this.esimView(row),
-      topupOrders: topups.map((t: { orderNumber: string }) => t.orderNumber),
+      topupOrders: views.map((t) => t.orderNumber),
+      topups: views.map((t) => ({
+        orderNumber: t.orderNumber,
+        status: t.status,
+        packageName: t.topup?.packageName ?? null,
+        dataText: t.topup?.dataText ?? null,
+        durationDays: t.topup?.durationDays ?? null,
+        isUnlimited: t.topup?.isUnlimited ?? false,
+        totalVnd: t.totalVnd,
+        refundedVnd: t.refundedVnd,
+        createdAt: t.createdAt,
+      })),
     };
   }
 

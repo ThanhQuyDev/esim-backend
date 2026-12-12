@@ -18,8 +18,11 @@ import {
 } from './partner-api-key';
 import { PartnerApiRateLimiter, RATE_LIMITS } from './partner-api-rate-limit';
 import {
+  apiPlan,
   decodeCursor,
   encodeCursor,
+  esimPlanView,
+  flagUrlOf,
   lpaOf,
   parseDateEnd,
 } from './partner-api.mappers';
@@ -246,5 +249,115 @@ describe('supplier outage', () => {
       code: 'service_unavailable',
       message: 'Hệ thống đang bị gián đoạn.',
     });
+  });
+});
+
+describe('plan and eSIM detail fields', () => {
+  const plan = {
+    id: 1,
+    name: 'Japan - Total 5 GB - 7 days',
+    slug: 'jp-5gb-7d',
+    destinationName: 'Nhật Bản',
+    destinationFlagUrl: 'https://cdn.airalo.com/flags/jp.png',
+    destinationCountryCode: 'JP',
+    region: null,
+    durationDays: 7,
+    dataMb: 5120,
+    type: 'fixed',
+    topUp: false,
+    purchaseKind: 'addon' as const,
+    hasCallSms: false,
+    tiktokAi: false,
+    tiktokAiKnown: true,
+    tiktokIos: true,
+    tiktokAndroid: false,
+    chatGpt: true,
+    activationDeadline: '2027-06-10',
+    availableStock: null,
+    isKyc: false,
+    hotSpot: true,
+    hotSpotAllow: '10GB/ngày',
+    throttleSpeed: null,
+    sms: null,
+    call: null,
+    refundable: true,
+    isAbleMultidate: false,
+    suggestedRetailVnd: 100000,
+    unitPriceUsd: 2,
+    suggestedRetailUsd: 4,
+    apn: null,
+    speed: '4G',
+    operatorName: 'KDDI',
+    dailyResetPolicy: null,
+    dailyResetUtcOffset: null,
+    listPriceVnd: 120000,
+    unitPriceVnd: 60000,
+    purchasable: true,
+  };
+
+  it('should give the product page facts a partner needs', () => {
+    const out = apiPlan(plan, 'https://esim.vn/');
+    expect(out.destination).toEqual({
+      name: 'Nhật Bản',
+      countryCode: 'JP',
+      flagUrl: 'https://esim.vn/flags/JP.svg',
+    });
+    expect(out.appSupport).toEqual({
+      tiktokIos: true,
+      tiktokAndroid: false,
+      chatGpt: true,
+    });
+    expect(out.topupKind).toBe('addon');
+    expect(out.hotspotAllowance).toBe('10GB/ngày');
+    expect(out.activationDeadline).toBe('2027-06-10');
+    expect(out.stockAvailable).toBeNull();
+  });
+
+  it('should say "unknown" for TikTok and AI when nobody knows', () => {
+    const out = apiPlan({ ...plan, tiktokAiKnown: false });
+    expect(out.tiktokAndAi).toBeNull();
+    expect(out.appSupport).toEqual({
+      tiktokIos: null,
+      tiktokAndroid: null,
+      chatGpt: null,
+    });
+  });
+
+  it('should never hand out a supplier CDN flag', () => {
+    expect(flagUrlOf('https://cdn.airalo.com/x.png', null, 'https://a')).toBe(
+      null,
+    );
+    expect(flagUrlOf('/flags/VN.svg', null, 'https://a')).toBe(
+      'https://a/flags/VN.svg',
+    );
+    expect(flagUrlOf(null, 'th', 'https://a')).toBe('https://a/flags/TH.svg');
+  });
+
+  it('should send no cost, supplier or APN with a plan', () => {
+    const text = JSON.stringify(apiPlan(plan));
+    expect(text).not.toMatch(/cost|provider|supplier|ipExport|markup/i);
+  });
+
+  it("should describe an eSIM's plan without its supplier", () => {
+    const view = esimPlanView({
+      planId: 9,
+      planCode: 'tr-1d',
+      planName: 'Turkey 1 day',
+      standardName: 'Turkey - Daily 500 MB/day - 1 day',
+      provider: 'esimaccess',
+      planType: 'daily',
+      durationDays: 1,
+      periodNum: 3,
+      destinationName: 'Thổ Nhĩ Kỳ',
+      destinationCountryCode: 'TR',
+      isRegion: false,
+      topUp: true,
+      supplierActiveType: 2,
+    });
+    expect(view.durationDays).toBe(3);
+    expect(view.destination).toEqual({ name: 'Thổ Nhĩ Kỳ', countryCode: 'TR' });
+    expect(view.topupKind).toBe('topup');
+    expect(view.validityStart).toBe('first_connection');
+    expect(JSON.stringify(view)).not.toMatch(/esimaccess|provider/);
   });
 });

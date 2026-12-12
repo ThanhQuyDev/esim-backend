@@ -963,6 +963,44 @@ export class PlansService implements OnApplicationBootstrap {
   }
 
   /**
+   * The "Kích hoạt trước ngày" date of each plan, by plan id, for a list that
+   * did not go through {@link attachStorefrontFacts} — the partner API's
+   * price list (#070, the same rule as the product page).
+   */
+  async activationDeadlinesFor(
+    plans: Pick<
+      Plan,
+      | 'id'
+      | 'isLocalInventory'
+      | 'activationValidityDays'
+      | 'activationValidUntil'
+    >[],
+  ): Promise<Map<number, string | null>> {
+    const now = new Date();
+    const localIds = plans
+      .filter((plan) => plan.isLocalInventory)
+      .map((plan) => Number(plan.id));
+    const stock = localIds.length
+      ? await this.plansRepository.countAvailableEsimsByPlanIds(localIds)
+      : {};
+    const out = new Map<number, string | null>();
+    for (const plan of plans) {
+      const id = Number(plan.id);
+      out.set(
+        id,
+        plan.isLocalInventory
+          ? activationDeadlineFromExpiry(stock[id]?.earliestExpiresAt, now)
+          : earliestActivationDeadline(
+              activationDeadlineFromDays(plan.activationValidityDays, now),
+              plan.activationValidUntil,
+              now,
+            ),
+      );
+    }
+    return out;
+  }
+
+  /**
    * Tag plans with the two facts the storefront cannot work out for itself: how
    * many unsold eSIMs a local-inventory plan has left (#040), and the date the
    * eSIM has to be activated by (#070).

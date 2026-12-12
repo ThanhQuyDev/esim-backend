@@ -365,7 +365,11 @@ Một gói trông như sau:
   "code": "jp-100mb-7days-fixed-es",
   "name": "Japan (Nhật Bản) - Total 100 MB - 7 days",
   "coverage": "country",
-  "destination": { "name": "Nhật Bản", "flagUrl": null },
+  "destination": {
+    "name": "Nhật Bản",
+    "countryCode": "JP",
+    "flagUrl": "https://esim.vn/flags/JP.svg"
+  },
   "region": null,
   "dataMb": 100,
   "isUnlimited": false,
@@ -373,11 +377,13 @@ Một gói trông như sau:
   "durationDays": 7,
   "isDayPass": false,
   "supportsTopup": true,
+  "topupKind": "topup",
   "hasCallSms": false,
   "sms": null,
   "call": null,
   "kycRequired": false,
   "hotspot": true,
+  "hotspotAllowance": "100MB",
   "speed": "3G/4G/5G",
   "throttleSpeed": null,
   "network": "NTT docomo, KDDI/au, SoftBank",
@@ -385,6 +391,10 @@ Một gói trông như sau:
   "validityStart": "installation",
   "dailyReset": { "policy": "rolling_24h", "utcOffset": null },
   "tiktokAndAi": false,
+  "appSupport": { "tiktokIos": true, "tiktokAndroid": false, "chatGpt": true },
+  "activationDeadline": "2027-06-10",
+  "stockAvailable": null,
+  "isCheapest": true,
   "refundable": true,
   "price": {
     "agentVnd": 8000,
@@ -404,14 +414,22 @@ Các trường cần để ý:
 | `id` | Dùng khi đặt đơn (`planId`) |
 | `code` | Mã gói ổn định, dễ đọc. `GET /plans/{code}` cũng được |
 | `coverage` | `country` (một nước, xem `destination`) hoặc `region` (nhiều nước, xem `region.countries`) |
+| `destination.countryCode`, `region.countries[].countryCode` | Mã nước ISO 2 chữ (`JP`, `TH`) để khớp với danh sách nước bên bạn |
+| `flagUrl` | Ảnh cờ SVG trên esim.vn, dùng thẳng trong thẻ `<img>` được |
 | `price.agentVnd` | **Số tiền bị trừ ví** cho một eSIM |
 | `price.suggestedRetailVnd` | Giá bán lẻ gợi ý. Bạn tự quyết giá bán của mình |
 | `price.listVnd` | Giá niêm yết trên esim.vn |
 | `purchasable` | `false` khi gói tạm chưa có giá, đặt sẽ bị từ chối |
-| `isDayPass` | Gói theo ngày: khách chọn 1–365 ngày, truyền `days` khi đặt. Giá trong `price` là giá 1 ngày, dùng `POST /quotes` để biết giá đúng số ngày |
+| `isDayPass` | Gói theo ngày: khách chọn 1–365 ngày, truyền `days` khi đặt. Giá trong `price` là giá 1 ngày. Giá cho từng số ngày nằm trong `dayPassPrices` của `GET /plans/{id}` |
+| `activationDeadline` | Ngày cuối khách phải kích hoạt eSIM (`yyyy-mm-dd`, giờ Việt Nam), tính từ hôm nay. Quá ngày này eSIM mất hiệu lực. `null` khi nhà mạng không công bố |
+| `topupKind` | Mua thêm cho eSIM này thì được gì: `topup` (gia hạn gói), `addon` (thêm data trong cùng thời hạn), `none` (không mua thêm được) |
+| `hotspotAllowance` | Mức chia sẻ hotspot nhà mạng cho phép, ví dụ `10GB/ngày`. `null` khi không có giới hạn riêng hoặc chưa rõ |
 | `validityStart` | Gói bắt đầu tính từ lúc nào: `installation` (cài eSIM) hay `first_connection` (kết nối mạng lần đầu) |
 | `dailyReset` | Với gói theo ngày: data đặt lại theo 24 giờ cuốn chiếu (`rolling_24h`) hay theo giờ cố định |
-| `tiktokAndAi` | `true`/`false`, hoặc `null` khi chưa xác định được |
+| `tiktokAndAi` | `true` khi TikTok chạy trên cả iPhone lẫn Android **và** ChatGPT chạy. `null` khi chưa xác định được |
+| `appSupport` | Chi tiết của câu trên: `tiktokIos`, `tiktokAndroid`, `chatGpt`. Cả ba là `null` khi chưa xác định. Có gói TikTok chạy trên iPhone mà không chạy trên Android, nên đừng hứa với khách chỉ dựa vào `tiktokAndAi` |
+| `stockAvailable` | Số eSIM còn trong kho với gói bán từ kho có sẵn. `null` với gói nhà mạng cấp theo yêu cầu (không bao giờ hết) |
+| `isCheapest` | Gói rẻ nhất cùng điểm đến, dung lượng và số ngày. Hợp để gắn nhãn "Rẻ nhất" |
 | `kycRequired` | Gói cần khách xác minh danh tính |
 | `refundable` | Gói có hỗ trợ hoàn tiền khi eSIM lỗi |
 
@@ -420,6 +438,19 @@ Giá đại lý thay đổi khi esim.vn đổi giá vốn hoặc khi hạng đ�
 ### GET /plans/{idOrCode}
 
 Một gói, theo `id` (`/plans/10242`) hoặc `code` (`/plans/jp-100mb-7days-fixed-es`). Gói đã ngừng bán trả `404 plan_not_found`.
+
+Trả các trường như trong danh sách, thêm `dayPassPrices`. Với gói thường, `dayPassPrices` là `null`. Với gói theo ngày, đây là bảng giá từ 1 đến 365 ngày, đúng số tiền sẽ bị trừ khi đặt với `days` đó:
+
+```json
+"dayPassPrices": [
+  { "days": 1, "agentVnd": 8000, "listVnd": 58000, "suggestedRetailVnd": 13000 },
+  { "days": 2, "agentVnd": 16000, "listVnd": 66000, "suggestedRetailVnd": 27000 },
+  { "days": 3, "agentVnd": 23000, "listVnd": 73000, "suggestedRetailVnd": 38000 },
+  "... tới 365 ngày"
+]
+```
+
+Giá đại lý theo ngày không tăng đều (làm tròn tới nghìn, có mức trần theo giá web), nên đọc đúng dòng trong bảng, đừng lấy giá 1 ngày nhân số ngày.
 
 ### POST /quotes
 
@@ -500,9 +531,16 @@ Response `201`:
       "quantity": 2,
       "unitPriceVnd": 8000,
       "totalVnd": 16000,
-      "esimCount": 2
+      "suggestedRetailUnitVnd": 13000,
+      "suggestedRetailTotalVnd": 26000,
+      "esimCount": 2,
+      "plan": { "...": "như `plan` của eSIM, xem mục 8" },
+      "provisioning": null
     }
   ],
+  "suggestedRetailTotalVnd": 26000,
+  "refunds": [],
+  "provisioning": null,
   "esims": [ { "...": "xem mục 8" } ]
 }
 ```
@@ -541,7 +579,15 @@ Danh sách không kèm `items` và `esims`; gọi chi tiết để lấy.
 
 ### GET /orders/{orderNumber}
 
-Chi tiết đơn, có `items` và `esims`.
+Chi tiết đơn, có `items` và `esims`, thêm các trường sau:
+
+| Trường | Ý nghĩa |
+|---|---|
+| `suggestedRetailTotalVnd` | Tổng giá bán lẻ gợi ý của cả đơn |
+| `refunds[]` | Từng lần tiền được hoàn về ví: `amountVnd`, `reason` (lý do esim.vn ghi), `at` |
+| `provisioning` | Với đơn lớn được cấp eSIM dần dần: `{ "pacedRemaining": 40, "pacedEndsAt": "..." }`, tức còn bao nhiêu eSIM chưa cấp và dự kiến xong lúc nào. `null` khi không áp dụng |
+| `items[].plan` | Thông tin gói của dòng đó: điểm đến, nhà mạng, dung lượng, KYC… (cùng dạng `plan` của eSIM) |
+| `items[].provisioning` | Khi dòng còn thiếu eSIM: `missingEsims` (còn thiếu bao nhiêu), `supplierAccepted` (nhà mạng đã nhận đơn, đang chờ), `canRetry` (gọi `retry` được), `attempts`, `lastAttemptAt`, `nextRetryAt` (lần hệ thống tự gọi lại), `settled` (dòng đã hoàn tiền, không cấp nữa). `null` khi dòng đã đủ eSIM |
 
 ### POST /orders/{orderNumber}/retry
 
@@ -573,14 +619,32 @@ Gửi lại email QR của cả đơn tới `recipientEmail` của đơn (hoặc
   "status": "sold",
   "orderNumber": "PTN-261129103748564-XDGDEQ",
   "externalRef": "WEB-100045",
+  "recipientEmail": "khach@example.com",
   "plan": {
     "id": 10242,
+    "code": "jp-100mb-7days-fixed-es",
     "name": "Japan (Nhật Bản) - Total 100 MB - 7 days",
+    "coverage": "country",
+    "destination": { "name": "Nhật Bản", "countryCode": "JP" },
+    "planType": "fixed",
     "dataMb": 100,
     "isUnlimited": false,
     "durationDays": 7,
-    "supportsTopup": true
+    "supportsTopup": true,
+    "topupKind": "topup",
+    "network": "NTT docomo, KDDI/au, SoftBank",
+    "speed": "3G/4G/5G",
+    "throttleSpeed": null,
+    "sms": null,
+    "call": null,
+    "kycRequired": false,
+    "hotspot": true,
+    "hotspotAllowance": "100MB",
+    "validityStart": "installation",
+    "dailyReset": null,
+    "refundable": true
   },
+  "price": { "agentVnd": 8000, "suggestedRetailVnd": 13000 },
   "install": {
     "smdpAddress": "rsp.example-smdp.com",
     "activationCode": "K2-1ABCD-23EFGH",
@@ -590,7 +654,11 @@ Gửi lại email QR của cả đơn tới `recipientEmail` của đơn (hoặc
     "androidInstallUrl": "https://esimsetup.android.com/esim_qrcode_provisioning?carddata=LPA:1$...",
     "apn": null
   },
-  "usage": { "usedMb": null, "totalMb": 100 },
+  "usage": { "usedMb": null, "totalMb": 100, "updatedAt": "2026-11-29T03:37:50.002Z" },
+  "device": { "eid": null, "model": null },
+  "phoneNumber": null,
+  "roaming": null,
+  "openReport": null,
   "createdAt": "2026-11-29T03:37:50.002Z",
   "activatedAt": null,
   "expiresAt": null
@@ -606,7 +674,13 @@ Gửi lại email QR của cả đơn tới `recipientEmail` của đơn (hoặc
 | `install.appleInstallUrl` | iPhone iOS 17.4 trở lên: bấm link là cài, không cần quét |
 | `install.androidInstallUrl` | Tương tự cho Android hỗ trợ |
 | `install.apn` | APN cần cài tay, nếu nhà mạng yêu cầu |
-| `usage` | Số đã lưu lần gần nhất. Muốn số mới nhất thì gọi `/usage` |
+| `usage` | Số đã lưu lần gần nhất (`updatedAt`). `totalMb` gồm cả data các lần topup đã nạp. Muốn số mới nhất thì gọi `/usage` |
+| `plan` | Gói đã bán cho eSIM này: điểm đến, nhà mạng, tốc độ, KYC, hotspot… cùng ý nghĩa như ở `GET /plans` |
+| `price.agentVnd` | Số tiền bạn đã trả cho eSIM này. `suggestedRetailVnd` là giá bán lẻ gợi ý |
+| `device.eid`, `device.model` | Mã EID và dòng máy đã cài eSIM, khi nhà mạng báo về |
+| `phoneNumber` | Số điện thoại của eSIM, với gói có số |
+| `roaming` | eSIM đang chuyển vùng (`true`) hay dùng mạng trong nước (`false`), khi nhà mạng báo về |
+| `openReport` | `fault` khi có báo lỗi đang xử lý, `refund` khi có yêu cầu hoàn tiền đang xử lý, `null` khi không có gì |
 
 ### GET /esims
 
@@ -614,7 +688,10 @@ Danh sách eSIM, mới nhất trước. Lọc: `status`, `orderNumber`, `externa
 
 ### GET /esims/{iccid}
 
-Chi tiết eSIM, thêm `topupOrders` (danh sách mã đơn topup của eSIM này).
+Chi tiết eSIM, thêm:
+
+- `topupOrders`: danh sách mã đơn topup của eSIM này.
+- `topups[]`: chi tiết từng lần bạn nạp thêm cho eSIM này: `orderNumber`, `status`, `packageName`, `dataText`, `durationDays`, `isUnlimited`, `totalVnd`, `refundedVnd`, `createdAt`. Không gồm các lần khách tự nạp trên esim.vn.
 
 ### GET /esims/{iccid}/qrcode
 
@@ -1122,5 +1199,6 @@ async function fulfil(webOrder) {
 | Ngày | Thay đổi |
 |---|---|
 | 29/11/2026 | Phiên bản 1 |
+| 12/12/2026 | Thêm trường, không đổi trường cũ. **Gói**: `activationDeadline`, `appSupport` (TikTok iPhone/Android, ChatGPT), `topupKind`, `hotspotAllowance`, `stockAvailable`, `isCheapest`, mã nước `countryCode`, link cờ `flagUrl` đầy đủ; `GET /plans/{id}` có `dayPassPrices`. **eSIM**: `plan` đầy đủ (điểm đến, nhà mạng, tốc độ, KYC, hotspot…), `price`, `recipientEmail`, `device`, `phoneNumber`, `roaming`, `openReport`, `usage.updatedAt`; `GET /esims/{iccid}` có `topups[]`. **Đơn**: `refunds[]`, `provisioning`, `suggestedRetailTotalVnd`, `items[].plan`, `items[].provisioning` |
 
 Thay đổi không làm hỏng tích hợp cũ (thêm trường, thêm loại sự kiện, thêm mã lỗi) có thể diễn ra bất cứ lúc nào, nên code của bạn hãy bỏ qua trường lạ thay vì báo lỗi. Thay đổi phá vỡ tương thích sẽ ra phiên bản mới (`/api/v2/...`) và được báo trước.

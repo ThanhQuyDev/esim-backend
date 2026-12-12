@@ -1119,7 +1119,7 @@ export const OPEN_ESIM_REPORT_SQL = `(SELECT fr.kind FROM partner_esim_fault_rep
  * stored "5GB" rather than MB. `row` carries dataTotal, planType, dataMb and
  * topupData (the top-ups' data texts).
  */
-function esimAllowanceTotal(row: Record<string, any>): number | null {
+export function esimAllowanceTotal(row: Record<string, any>): number | null {
   const stored = /gb$/i.test(String(row.dataTotal ?? ''))
     ? topupDataMb(String(row.dataTotal))
     : Number(row.dataTotal);
@@ -11109,10 +11109,16 @@ export class PartnersService {
       slug: string;
       destinationName: string | null;
       destinationFlagUrl: string | null;
+      /** ISO 3166-1 alpha-2, "JP" (partner API). */
+      destinationCountryCode: string | null;
       region: {
         name: string | null;
         avatarUrl: string | null;
-        countries: { name: string; flagUrl: string | null }[];
+        countries: {
+          name: string;
+          flagUrl: string | null;
+          countryCode: string | null;
+        }[];
       } | null;
       durationDays: number;
       dataMb: number;
@@ -11123,6 +11129,14 @@ export class PartnersService {
       tiktokAi: boolean;
       /** False when neither the APN table nor the exit IP tells. */
       tiktokAiKnown: boolean;
+      /** The product page's split (#065): per platform, and ChatGPT. */
+      tiktokIos: boolean;
+      tiktokAndroid: boolean;
+      chatGpt: boolean;
+      /** "Kích hoạt trước ngày", yyyy-mm-dd in Vietnam (#070). */
+      activationDeadline: string | null;
+      /** Unsold eSIMs of a local-stock plan; null for on-demand suppliers. */
+      availableStock: number | null;
       isKyc: boolean;
       hotSpot: boolean | null;
       hotSpotAllow: string | null;
@@ -11209,6 +11223,9 @@ export class PartnersService {
       (await this.exchangeRateService?.getUsdToVndRate()) ||
       FALLBACK_USD_VND_RATE;
     const toUsd = (vnd: number) => Math.round((vnd / usdVndRate) * 100) / 100;
+    const deadlines =
+      (await this.plansService.activationDeadlinesFor?.(rows)) ??
+      new Map<number, string | null>();
 
     // The markup itself is not sent: it is a trade secret, and the partner
     // reads only the price they pay (doitac-1410 #006).
@@ -11221,7 +11238,12 @@ export class PartnersService {
           listPriceVnd,
         );
         const destination = plan.destination as
-          | { name?: string; titleVi?: string | null; flagUrl?: string | null }
+          | {
+              name?: string;
+              titleVi?: string | null;
+              flagUrl?: string | null;
+              countryCode?: string | null;
+            }
           | undefined;
         const region = plan.region as
           | {
@@ -11233,11 +11255,18 @@ export class PartnersService {
                 name?: string;
                 titleVi?: string | null;
                 flagUrl?: string | null;
+                countryCode?: string | null;
               }[];
             }
           | undefined;
         const appSupport = plan.appSupport as
-          | { known?: boolean; tiktokAllDevices?: boolean; chatGpt?: boolean }
+          | {
+              known?: boolean;
+              tiktokAllDevices?: boolean;
+              tiktokIos?: boolean;
+              tiktokAndroid?: boolean;
+              chatGpt?: boolean;
+            }
           | undefined;
         const suggestedRetailVnd = partnerSuggestedRetailVnd(unitPriceVnd);
         return {
@@ -11255,6 +11284,7 @@ export class PartnersService {
             null,
           // A country's flag, or a region with its countries (doitac-3010 #026).
           destinationFlagUrl: destination?.flagUrl ?? null,
+          destinationCountryCode: destination?.countryCode || null,
           region: region
             ? {
                 name: region.titleVi || region.name || null,
@@ -11262,6 +11292,7 @@ export class PartnersService {
                 countries: (region.destinations ?? []).map((d) => ({
                   name: d.titleVi || d.name || '',
                   flagUrl: d.flagUrl ?? null,
+                  countryCode: d.countryCode || null,
                 })),
               }
             : null,
@@ -11277,6 +11308,13 @@ export class PartnersService {
           // Without an APN entry or a local exit IP nobody knows: "Không rõ",
           // never "Không" — only China blocks TikTok and AI (doitac-3010 #026).
           tiktokAiKnown: Boolean(appSupport?.known || plan.isNonHkIp),
+          tiktokIos: Boolean(appSupport?.tiktokIos),
+          tiktokAndroid: Boolean(appSupport?.tiktokAndroid),
+          chatGpt: Boolean(appSupport?.chatGpt),
+          activationDeadline: deadlines.get(Number(plan.id)) ?? null,
+          availableStock: plan.isLocalInventory
+            ? Number(plan.availableStock ?? 0)
+            : null,
           isKyc: Boolean(plan.isKyc),
           hotSpot: plan.hotSpot ?? null,
           hotSpotAllow: plan.hotSpotAllow ?? null,
@@ -11363,6 +11401,70 @@ export class PartnersService {
           a.sortKey.localeCompare(b.sortKey, 'vi'),
       )
       .map(({ value, label, keywords }) => ({ value, label, keywords }));
+  }
+
+  /**
+   * A day pass's price for each of 1–365 days, for the partner API's plan
+   * detail: the figures {@link quotePurchase} would give for that many days,
+   * worked out once instead of one quote per day. Null for any other plan.
+   * Only the partner's own prices: no cost leaves the server.
+   */
+  async dayPassPrices(
+    partnerId: number,
+    planId: number,
+  ): Promise<
+    | {
+        days: number;
+        agentVnd: number;
+        listVnd: number;
+        suggestedRetailVnd: number;
+      }[]
+    | null
+  > {
+    const [plan] = await this.dataSource.query(
+      `SELECT "vndPrice", "vndCostPrice", "vndCostExact", "isAbleMultidate"
+         FROM plan
+        WHERE id = $1 AND "isActive" = true AND "deletedAt" IS NULL`,
+      [planId],
+    );
+    if (!plan?.isAbleMultidate) return null;
+    const partner = await this.getPartnerOrThrowById(partnerId);
+    const markup = await this.purchaseMarkupPercentFor(partner);
+    const tiers = (await this.plansService?.marginTiers()) ?? null;
+    const dayCost = partnerPlanCostVnd(plan);
+    const out: {
+      days: number;
+      agentVnd: number;
+      listVnd: number;
+      suggestedRetailVnd: number;
+    }[] = [];
+    for (let days = 1; days <= 365; days++) {
+      const listVnd =
+        days > 1
+          ? multidayRetailVnd(
+              {
+                isAbleMultidate: true,
+                vndCostPrice: plan.vndCostPrice,
+                vndCostExact: plan.vndCostExact,
+                vndPrice: plan.vndPrice,
+              },
+              days,
+              tiers,
+            )
+          : Number(plan.vndPrice ?? 0);
+      const agentVnd = partnerPurchaseUnitPriceVnd(
+        dayCost * days,
+        markup,
+        listVnd,
+      );
+      out.push({
+        days,
+        agentVnd,
+        listVnd,
+        suggestedRetailVnd: partnerSuggestedRetailVnd(agentVnd),
+      });
+    }
+    return out;
   }
 
   /**
