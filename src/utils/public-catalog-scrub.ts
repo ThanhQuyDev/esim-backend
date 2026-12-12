@@ -9,6 +9,7 @@ import { Observable, from } from 'rxjs';
 import { mergeMap } from 'rxjs/operators';
 import { RoleEnum } from '../roles/roles.enum';
 import { MarginTier, multidayRetailVnd } from '../plans/multiday-price';
+import { STOREFRONT_HEADER } from './own-site.guard';
 
 /**
  * Business data out of everything a customer, a visitor or a partner receives
@@ -84,6 +85,10 @@ export type ScrubOptions = {
    * badge reads this percent (vande-2011 #012, admin setting; 0 = off).
    */
   autoStrikePercent?: number;
+  /** A CMS list: no creation / edit times on any record (13/12/2026). */
+  dropDates?: boolean;
+  /** The sitemap's own request: `updatedAt` of a place is its `lastmod`. */
+  keepUpdatedAt?: boolean;
 };
 
 /** The struck-out price that makes `price` read `percent` off. */
@@ -118,12 +123,15 @@ function ownImage(
  * shows, rather than a list of what to hide — a field added to the plan later
  * stays private until someone decides to show it. Timestamps, search keywords,
  * the supplier's own plan name and internal ranks are left out.
+ *
+ * 13/12/2026, second report: the supplier's list price (`retailPrice`), our
+ * internal `standardName`, the plan `slug` (it ends in the supplier's code:
+ * "-es", "-ai", "-bl"…), `currency` and the carrier's `provider` key went too.
+ * The page prints one struck-out price: that figure is `listPriceVnd`.
  */
 export const PUBLIC_PLAN_KEYS = new Set([
   'id',
   'name',
-  'standardName',
-  'slug',
   'countryCode',
   'destinationId',
   'regionId',
@@ -132,10 +140,8 @@ export const PUBLIC_PLAN_KEYS = new Set([
   'durationDays',
   'dataMb',
   'price',
-  'retailPrice',
   'vndPrice',
   'usdPrice',
-  'currency',
   'discount',
   'sms',
   'call',
@@ -166,7 +172,6 @@ export const PUBLIC_PLAN_KEYS = new Set([
   'isDomesticEsim',
   'domesticOffer',
   'availableStock',
-  'provider',
   'providerPlanId',
   'description',
   'descriptionVi',
@@ -174,8 +179,8 @@ export const PUBLIC_PLAN_KEYS = new Set([
 
 /**
  * What a visitor or a customer may see of a coupon: the offer itself. How many
- * times a code was used, its cap and who owns it stay inside; `usedUp` says
- * the one thing the storefront needs from them.
+ * times a code was used, its caps and who owns it stay inside; `usedUp` and
+ * `partnerOnly` say the two things the storefront needs from them.
  */
 export const PUBLIC_COUPON_KEYS = new Set([
   'id',
@@ -185,19 +190,16 @@ export const PUBLIC_COUPON_KEYS = new Set([
   'discountAmount',
   'maxDiscountAmount',
   'minOrderAmount',
-  'maxUsagePerUser',
   'expiresAt',
   'isActive',
-  'isPublic',
   'isPopular',
-  'partnerId',
 ]);
 
 /**
  * Destination and region records travel with plans into every product page.
  * Their search keywords, domestic supplier code and creation / deletion times
- * are internal; `updatedAt` stays, it is already public as the sitemap's
- * lastmod (vande-0612 #001).
+ * are internal, and so is `updatedAt` except for the sitemap, whose lastmod it
+ * is (13/12/2026).
  */
 const PLACE_PRIVATE_KEYS = new Set([
   'keySearch',
@@ -205,6 +207,48 @@ const PLACE_PRIVATE_KEYS = new Set([
   'createdAt',
   'deletedAt',
 ]);
+
+/** What a plan needs of its country or region: the name, the link, the flag. */
+const PLAN_PLACE_KEYS = new Set([
+  'id',
+  'name',
+  'title',
+  'titleVi',
+  'slug',
+  'slugVi',
+  'countryCode',
+  'flagUrl',
+  'avatarUrl',
+  'iconUrl',
+  'esimType',
+]);
+
+const DATE_KEYS = new Set(['createdAt', 'updatedAt', 'deletedAt']);
+
+/**
+ * Lists of CMS records whose dates no page shows. Articles, orders and eSIMs
+ * are not here: theirs are printed.
+ */
+const UNDATED =
+  /\/(plans|coupons|destinations|regions|plan-prices|seo-configs|site-scripts|hero-banners|mini-tags|footers|menu-slides|why-choose-us|top-bars|faqs|membership-tiers|supported-devices)(\/|$)/i;
+
+/**
+ * The struck-out price the page prints, in đồng; null when there is none.
+ * Stock imported by file states it in đồng; a supplier's is in its own
+ * currency and follows our price.
+ */
+export function listPriceVnd(plan: Record<string, unknown>): number | null {
+  const vnd = Number(plan.vndPrice);
+  const retail = Number(plan.retailPrice);
+  const price = Number(plan.price);
+  if (!(vnd > 0) || !(retail > 0)) return null;
+  const list = plan.isLocalInventory
+    ? Math.round(retail)
+    : price > 0
+      ? Math.round((vnd * retail) / price / 1000) * 1000
+      : 0;
+  return list > vnd ? list : null;
+}
 
 function isPlace(o: Record<string, unknown>): boolean {
   return 'esimType' in o && 'slugVi' in o && !('isAbleMultidate' in o);
@@ -218,8 +262,12 @@ function publicCoupon(o: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const k of PUBLIC_COUPON_KEYS) if (k in o) out[k] = o[k];
   const max = o.maxUsage;
-  out.usedUp =
-    max != null && Number(o.usageCount ?? 0) >= Number(max as number);
+  // Said only when true; how many uses are left, or whose code it is, is not.
+  if (max != null && Number(o.usageCount ?? 0) >= Number(max as number)) {
+    out.usedUp = true;
+  }
+  if (o.partnerId != null) out.partnerOnly = true;
+  if (o.isPublic === false) out.isPublic = false;
   return out;
 }
 
@@ -284,8 +332,23 @@ function scrubPlan(
   if (!domestic && typeof out.standardName === 'string' && out.standardName) {
     shown.name = out.standardName;
   }
-  // An international supplier's name is already blanked: drop the key too.
-  if (shown.provider == null) delete shown.provider;
+  // A domestic carrier's plan is sold under its own name; the cart uses ours.
+  if (
+    typeof out.standardName === 'string' &&
+    out.standardName &&
+    out.standardName !== shown.name
+  ) {
+    shown.displayName = out.standardName;
+  }
+  const list = listPriceVnd(out);
+  if (list != null) shown.listPriceVnd = list;
+  for (const k of ['destination', 'region']) {
+    const place = shown[k];
+    if (!isPlainObject(place)) continue;
+    shown[k] = Object.fromEntries(
+      Object.entries(place).filter(([f]) => PLAN_PLACE_KEYS.has(f)),
+    );
+  }
   // The package code is printed only on a domestic carrier's own cards
   // (WIN119P…); our Viettel travel stock does not show it (vande-0612 #001).
   if (!plan.isDomesticEsim) delete shown.providerPlanId;
@@ -316,12 +379,31 @@ export function scrubBusinessData(
       ? publicCoupon(value)
       : opts.hideSupplier && isPlace(value)
         ? Object.fromEntries(
-            Object.entries(value).filter(([k]) => !PLACE_PRIVATE_KEYS.has(k)),
+            Object.entries(value).filter(
+              ([k]) =>
+                !PLACE_PRIVATE_KEYS.has(k) &&
+                (k !== 'updatedAt' || opts.keepUpdatedAt),
+            ),
           )
         : value;
   const out: Record<string, unknown> = {};
   for (const [key, v] of Object.entries(base)) {
     if (ALWAYS_STRIP.has(key)) continue;
+    if (
+      opts.dropDates &&
+      DATE_KEYS.has(key) &&
+      !(key === 'updatedAt' && opts.keepUpdatedAt)
+    ) {
+      continue;
+    }
+    // A block inside an article (its own dates are shown, the block's are not).
+    if (key === 'miniTag' && opts.hideSupplier) {
+      out[key] = scrubBusinessData(v, tiers, depth + 1, {
+        ...opts,
+        dropDates: true,
+      });
+      continue;
+    }
     if (opts.hideSupplier && SUPPLIER_KEYS.has(key) && isSupplierName(v)) {
       out[key] = null;
       continue;
@@ -376,7 +458,16 @@ export class PublicCatalogScrubInterceptor implements NestInterceptor {
     if (context.getType() !== 'http') return next.handle();
     const role = this.roleOf(context);
     if (role === RoleEnum.admin) return next.handle();
-    const opts: ScrubOptions = { hideSupplier: role !== RoleEnum.partner };
+    const hideSupplier = role !== RoleEnum.partner;
+    const req = context.switchToHttp().getRequest<{
+      path?: string;
+      headers?: Record<string, string | undefined>;
+    }>();
+    const opts: ScrubOptions = {
+      hideSupplier,
+      dropDates: hideSupplier && UNDATED.test(String(req.path ?? '')),
+      keepUpdatedAt: req.headers?.[STOREFRONT_HEADER] === 'sitemap',
+    };
     return next.handle().pipe(
       mergeMap((body) =>
         from(

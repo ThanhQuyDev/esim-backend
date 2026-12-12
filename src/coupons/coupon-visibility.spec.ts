@@ -34,7 +34,9 @@ describe('CouponsController — coupon visibility', () => {
     await controller.findAll(anonymous, query());
 
     expect(findManyWithPagination).toHaveBeenCalledWith(
-      expect.objectContaining({ filterOptions: { isPublic: true } }),
+      expect.objectContaining({
+        filterOptions: { isPublic: true, isActive: true },
+      }),
     );
   });
 
@@ -58,7 +60,9 @@ describe('CouponsController — coupon visibility', () => {
     await controller.findAll(anonymous, query({ isPublic: false }));
 
     expect(findManyWithPagination).toHaveBeenCalledWith(
-      expect.objectContaining({ filterOptions: { isPublic: true } }),
+      expect.objectContaining({
+        filterOptions: { isPublic: true, isActive: true },
+      }),
     );
   });
 

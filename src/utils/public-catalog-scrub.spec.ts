@@ -278,7 +278,7 @@ describe('Dữ liệu kinh doanh không ra ngoài (vande-2011 #041)', () => {
         0,
         { ...on, hideSupplier: true },
       ) as Record<string, unknown>;
-      expect(out.retailPrice).toBe('6.98');
+      expect(out.listPriceVnd).toBe(294000);
     });
 
     it('should do nothing when the setting is 0', () => {
@@ -405,7 +405,7 @@ describe('Chỉ trả dữ liệu trang hiển thị (vande-0612 #001)', () => {
       0,
       visitor,
     ) as Record<string, unknown>;
-    expect(viettel.provider).toBe('viettel');
+    expect(viettel).not.toHaveProperty('provider');
     expect(viettel).not.toHaveProperty('providerPlanId');
     const itel = scrubBusinessData(
       {
@@ -444,7 +444,6 @@ describe('Chỉ trả dữ liệu trang hiển thị (vande-0612 #001)', () => {
       id: 44,
       slugVi: 'esim-trung-quoc',
       esimType: 'travel',
-      updatedAt: '2026-12-01',
     });
   });
 
@@ -498,13 +497,103 @@ describe('Chỉ trả dữ liệu trang hiển thị (vande-0612 #001)', () => {
     expect(out.data[0]).toMatchObject({
       code: 'HELLOESIM',
       discountPercent: 10,
-      usedUp: false,
     });
+    expect(out.data[0]).not.toHaveProperty('usedUp');
+    expect(out.data[0]).not.toHaveProperty('maxUsagePerUser');
+    expect(out.data[0]).not.toHaveProperty('partnerId');
     expect(out.data[1].usedUp).toBe(true);
     // A partner's portal still sees its codes' usage.
     const partner = scrubBusinessData(coupon, null, 0, {
       hideSupplier: false,
     }) as Record<string, unknown>;
     expect(partner.usageCount).toBe(25);
+  });
+
+  /** Second report, 13/12/2026: what the page does not print is not sent. */
+  it("should send the printed struck-out price, not the supplier's", () => {
+    const out = scrubBusinessData(
+      { ...plan, slug: 'cn-100mb-7days-fixed-es', currency: 'USD' },
+      null,
+      0,
+      visitor,
+    ) as Record<string, unknown>;
+    expect(out.listPriceVnd).toBe(116000);
+    for (const k of ['retailPrice', 'standardName', 'slug', 'currency']) {
+      expect(out).not.toHaveProperty(k);
+    }
+    const none = scrubBusinessData(
+      { ...plan, retailPrice: '1.00' },
+      null,
+      0,
+      visitor,
+    );
+    expect(none).not.toHaveProperty('listPriceVnd');
+  });
+
+  it('should keep our name of a domestic plan beside its own', () => {
+    const out = scrubBusinessData(
+      { ...plan, isLocalInventory: true, isDomesticEsim: true },
+      null,
+      0,
+      visitor,
+    ) as Record<string, unknown>;
+    expect(out.name).toBe('China 100MB 7Days');
+    expect(out.displayName).toBe(plan.standardName);
+  });
+
+  it('should trim the place inside a plan to what a plan shows of it', () => {
+    const out = scrubBusinessData(
+      {
+        ...plan,
+        destination: {
+          id: 3,
+          name: 'China',
+          slugVi: 'esim-trung-quoc',
+          esimType: 'travel',
+          descriptionVi: 'x',
+          isPopular: true,
+          updatedAt: '2026-12-01',
+        },
+      },
+      null,
+      0,
+      visitor,
+    ) as { destination: unknown };
+    expect(out.destination).toEqual({
+      id: 3,
+      name: 'China',
+      slugVi: 'esim-trung-quoc',
+      esimType: 'travel',
+    });
+  });
+
+  it('should drop dates on CMS lists, and keep them on articles', () => {
+    const banner = { id: 1, createdAt: 'a', updatedAt: 'b', deletedAt: null };
+    expect(
+      scrubBusinessData({ data: [banner] }, null, 0, {
+        ...visitor,
+        dropDates: true,
+      }),
+    ).toEqual({ data: [{ id: 1 }] });
+    expect(
+      scrubBusinessData({ ...banner, miniTag: banner }, null, 0, visitor),
+    ).toEqual({ ...banner, miniTag: { id: 1 } });
+  });
+
+  it("should keep updatedAt for the sitemap's lastmod only", () => {
+    const place = {
+      id: 3,
+      slugVi: 'a',
+      esimType: 'travel',
+      createdAt: 'a',
+      updatedAt: 'b',
+    };
+    expect(
+      scrubBusinessData(place, null, 0, {
+        ...visitor,
+        dropDates: true,
+        keepUpdatedAt: true,
+      }),
+    ).toEqual({ id: 3, slugVi: 'a', esimType: 'travel', updatedAt: 'b' });
   });
 });

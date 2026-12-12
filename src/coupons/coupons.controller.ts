@@ -78,7 +78,7 @@ export class CouponsController {
     const isAdmin = String(request?.user?.role?.id) === String(RoleEnum.admin);
     const filterOptions = isAdmin
       ? query?.filters
-      : { ...(query?.filters ?? {}), isPublic: true };
+      : { ...(query?.filters ?? {}), isPublic: true, isActive: true };
 
     const [data, count] = await this.couponsService.findManyWithPagination({
       filterOptions,
@@ -86,6 +86,14 @@ export class CouponsController {
       paginationOptions: { page, limit },
     });
 
+    if (!isAdmin) {
+      // A code past its date is not on offer: no reason to hand it out.
+      const now = Date.now();
+      return infinityPagination(
+        data.filter((c) => !c.expiresAt || +new Date(c.expiresAt) > now),
+        { page, limit },
+      );
+    }
     return infinityPagination(data, { page, limit }, count);
   }
 

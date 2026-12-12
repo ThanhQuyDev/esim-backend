@@ -17,6 +17,7 @@ import validationOptions from './utils/validation-options';
 import { AllConfigType } from './config/config.type';
 import { ResolvePromisesInterceptor } from './utils/serializer.interceptor';
 import { corsOrigin } from './utils/cors-origins';
+import { OwnSiteGuard } from './utils/own-site.guard';
 import { PriceDisplayService } from './profit-margins/price-display.service';
 import { NfcQueryPipe } from './utils/nfc';
 
@@ -61,6 +62,11 @@ async function bootstrap() {
     strikeCache = { at: Date.now(), percent };
     return percent;
   };
+  // The price list and the vouchers answer our own sites and signed-in people
+  // only, not a link opened by hand (13/12/2026).
+  app.useGlobalGuards(
+    new OwnSiteGuard(configService.getOrThrow('auth.secret', { infer: true })),
+  );
   app.useGlobalInterceptors(
     // First, so it sees every response last, once serialized: no cost,
     // supplier or sales figure leaves the API except to an admin
