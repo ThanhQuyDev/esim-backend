@@ -5239,21 +5239,23 @@ export class OrdersService {
   }
 
   /**
-   * Failed orders stay in the list for the last three months, then are
-   * removed from it (soft delete) — vande-0612 #008; it was one week. One
-   * with a payment reference, a refund or an eSIM is never removed. Runs
-   * daily at 3:00 AM.
+   * Failed orders are kept three months, then deleted for good (vande-0612
+   * #008). One tied to money or an eSIM is never deleted: it is at most
+   * hidden from the list. Runs daily at 3:00 AM.
    */
   @Cron(CronExpression.EVERY_DAY_AT_3AM)
   async cleanupFailedOrders(): Promise<void> {
-    const deleted = await this.orderRepository.softDeleteByStatusOlderThan(
+    const purged = await this.orderRepository.purgeFailedOlderThan(
+      FAILED_ORDER_KEEP_DAYS,
+    );
+    const hidden = await this.orderRepository.softDeleteByStatusOlderThan(
       'failed',
       FAILED_ORDER_KEEP_DAYS,
     );
 
-    if (deleted > 0) {
+    if (purged > 0 || hidden > 0) {
       this.logger.log(
-        `Cleaned up ${deleted} failed orders older than ${FAILED_ORDER_KEEP_DAYS} days`,
+        `Failed orders older than ${FAILED_ORDER_KEEP_DAYS} days: ${purged} deleted, ${hidden} hidden`,
       );
     }
   }

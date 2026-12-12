@@ -35,6 +35,28 @@ export function withSuccessfulTopups(status: string | string[]): string[] {
     : statuses;
 }
 
+/** A row in any of these means money moved: the order is never purged. */
+const ORDER_MONEY_TABLES = [
+  'invoice',
+  'order_refund',
+  'order_referral',
+  'order_partner_commission',
+  'wallet_transaction',
+  'partner_wallet_transaction',
+  'user_spend_transaction',
+  'partner_esim_fault_report',
+  'airalo_refund_request',
+  'billion_after_sale',
+];
+
+/** Rows that only describe the order and go away with it. */
+const ORDER_OWN_TABLES = [
+  'order_note',
+  'order_attribution_trace',
+  'wallet_hold',
+  'order_item',
+];
+
 /** How a distribution partner pays for their own purchase (#046). */
 const PARTNER_WALLET_METHOD = 'partner_wallet';
 
@@ -602,5 +624,54 @@ export class OrdersRelationalRepository implements OrderRepository {
       )
       .execute();
     return result.affected ?? 0;
+  }
+
+  /**
+   * Delete failed orders older than `olderThanDays` for good, with their
+   * items and notes — hidden ones too (vande-0612 #008, the customer's
+   * decision on 12/12). An order is left alone as soon as anything says money
+   * moved or an eSIM was bought: those rows are accounting records.
+   */
+  async purgeFailedOlderThan(olderThanDays: number): Promise<number> {
+    return this.ordersRepository.manager.transaction(async (manager) => {
+      const rows: { id: number }[] = await manager.query(
+        `SELECT o.id FROM "order" o
+          WHERE o.status = 'failed'
+            AND o."createdAt" < LOCALTIMESTAMP - ($1 * INTERVAL '1 day')
+            AND o."paymentId" IS NULL
+            AND COALESCE(o."refundedAmountVnd", 0) = 0
+            AND o."cashbackTransactionId" IS NULL
+            AND NOT EXISTS (
+              SELECT 1 FROM order_item oi
+                LEFT JOIN esim e ON e."orderItemId" = oi.id
+               WHERE oi."orderId" = o.id
+                 AND (e.id IS NOT NULL OR oi."providerOrderId" IS NOT NULL
+                   OR oi."providerOrderCode" IS NOT NULL
+                   OR oi."orderRequestId" IS NOT NULL))
+            AND NOT EXISTS (SELECT 1 FROM wallet_hold x
+               WHERE x."orderId" = o.id
+                 AND x.status::text NOT IN ('released', 'expired'))
+            AND NOT EXISTS (SELECT 1 FROM ticket x
+               WHERE x."orderId" IN (o."orderNumber", o.id::text))
+            ${ORDER_MONEY_TABLES.map(
+              (table) =>
+                `AND NOT EXISTS (SELECT 1 FROM ${table} x WHERE x."orderId" = o.id)`,
+            ).join('\n            ')}
+          FOR UPDATE OF o`,
+        [olderThanDays],
+      );
+      if (rows.length === 0) return 0;
+      const ids = rows.map((row) => row.id);
+      for (const table of ORDER_OWN_TABLES) {
+        await manager.query(
+          `DELETE FROM ${table} WHERE "orderId" = ANY($1::int[])`,
+          [ids],
+        );
+      }
+      await manager.query(`DELETE FROM "order" WHERE id = ANY($1::int[])`, [
+        ids,
+      ]);
+      return ids.length;
+    });
   }
 }

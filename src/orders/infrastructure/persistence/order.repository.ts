@@ -100,4 +100,7 @@ export abstract class OrderRepository {
     status: string,
     olderThanDays: number,
   ): Promise<number>;
+
+  /** Permanently delete old failed orders no money or eSIM is tied to. */
+  abstract purgeFailedOlderThan(olderThanDays: number): Promise<number>;
 }
